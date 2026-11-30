@@ -9,6 +9,7 @@
 // Secret (wrangler secret put): GEMINI_API_KEY
 
 import { handleLineWebhook, handleLineApi } from "./line.js";
+import { handleAsmApi, runAsmCron } from "./asm.js";
 
 // รหัสโรคตามแบบ รง.506 — ต้องตรงกับ DISEASE_TYPES ใน prototypes/v1/case-intake.js
 const DISEASES = {
@@ -150,6 +151,11 @@ async function verifyFirebaseUser(request, env) {
 }
 
 export default {
+  // Cron Trigger (wrangler.toml [triggers]) — แจ้ง อสม. ล่วงหน้าก่อนพ่น (asm.js)
+  async scheduled(event, env, ctx) {
+    ctx.waitUntil(runAsmCron(env));
+  },
+
   async fetch(request, env) {
     const path = new URL(request.url).pathname;
     // LINE เรียก webhook โดยตรง (ไม่มี Origin/Firebase token) — ป้องกันด้วยลายเซ็น X-Line-Signature แทน
@@ -165,9 +171,9 @@ export default {
     let body;
     try { body = await request.json(); } catch (e) { return json({ error: "รูปแบบคำขอไม่ถูกต้อง" }, 400, cors); }
 
-    if (path.indexOf("/line/") === 0) {
+    if (path.indexOf("/line/") === 0 || path.indexOf("/asm/") === 0) {
       try {
-        const r = await handleLineApi(path, body || {}, env);
+        const r = path.indexOf("/asm/") === 0 ? await handleAsmApi(path, body || {}, env) : await handleLineApi(path, body || {}, env);
         return json(r.body, r.status, cors);
       } catch (err) {
         return json({ error: err.message }, 502, cors);

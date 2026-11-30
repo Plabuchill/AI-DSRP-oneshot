@@ -89,7 +89,7 @@
     <div class="page-header">
       <div class="page-header-title">
         <h1>ประสานงาน อสม. (ASM Coordination)</h1>
-        <p class="body-secondary">รับรูปยืนยันการพ่นสารเคมีจาก อสม. ผ่าน LINE OA ให้ AI vision จัดหมวดหมู่ตามพื้นที่/วันที่และสรุปสถานะอัตโนมัติ พร้อมจัดคิวแจ้งเตือนล่วงหน้าก่อนวันที่ 0 และวันที่ 7 (ข้อมูลจำลอง)</p>
+        <p class="body-secondary">รับรูปยืนยันการพ่นสารเคมีจาก อสม. ผ่าน LINE OA ให้ AI vision จัดหมวดหมู่ตามพื้นที่/วันที่และสรุปสถานะอัตโนมัติ (รูปเป็นข้อมูลจำลอง) พร้อมแจ้ง อสม. ล่วงหน้าก่อนวันพ่นผ่าน LINE (ข้อมูลจริง)</p>
       </div>
     </div>
 
@@ -124,28 +124,32 @@
       <div class="photo-grid" id="asm-photo-grid"></div>
     </div>
 
-    <!-- 2) Advance-notice queue table -->
+    <!-- 2) Advance-notice queue (real — asm-queue.js, FEAT-ASM-04) -->
     <div class="panel">
       <div class="panel-header">
         <h2>
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"></circle><path d="M12 7v5l3 3"></path></svg>
-          คิวแจ้งเตือนล่วงหน้าผ่าน LINE
+          คิวแจ้ง อสม. ล่วงหน้าผ่าน LINE
         </h2>
-        <span class="body-secondary">แจ้งเตือนล่วงหน้า 1 วัน ก่อนกำหนดพ่นรอบที่ 1 (วันที่ 0) และรอบที่ 2 (วันที่ 0 + 7)</span>
+        <button type="button" class="btn btn-outline btn-sm" id="btn-asm-queue-refresh">โหลดใหม่</button>
       </div>
+      <p class="body-secondary">ตารางพ่นมาจากหน้า Control Plan (เคสไข้เลือดออก, Day 0 = วันพบเคส) — ระบบส่งเข้ากลุ่ม LINE ของ อสม. แต่ละชุมชนอัตโนมัติทุกวัน 17:00 น. ก่อนวันพ่น 1 วัน
+        ผูกกลุ่มโดยเชิญบัญชี LINE OA เข้ากลุ่ม อสม. แล้วพิมพ์ <strong>ผูกชุมชน &lt;ชื่อชุมชน&gt;</strong> · ข้อความไม่มีชื่อผู้ป่วย/โรค</p>
+      <p class="body-secondary" id="asm-queue-status" aria-live="polite">--</p>
 
       <div class="table-scroll">
-        <table class="data-table" id="queue-table">
+        <table class="data-table" id="asm-queue-table">
           <thead>
             <tr>
-              <th>พื้นที่ / คลัสเตอร์</th>
-              <th>วันที่ 0 (วันตรวจพบ)</th>
-              <th>แจ้งเตือนล่วงหน้า รอบที่ 1</th>
-              <th>แจ้งเตือนล่วงหน้า รอบที่ 2 (วันที่ 0+7)</th>
-              <th>ตัวอย่างข้อความ</th>
+              <th>ชุมชน / จุดพ่น</th>
+              <th>Day 0 (วันพบเคส)</th>
+              <th>รอบ Day 0</th>
+              <th>รอบ Day 1</th>
+              <th>รอบ Day 7</th>
+              <th>ข้อความ</th>
             </tr>
           </thead>
-          <tbody id="queue-table-body"></tbody>
+          <tbody id="asm-queue-body"></tbody>
         </table>
       </div>
     </div>
@@ -160,6 +164,7 @@
 </div>
 </div>
 <script src="asm-coordination.js"></script>
+<script type="module" src="asm-queue.js"></script>
 <script type="module" src="auth-guard.js"></script>
 </body>
 </html>

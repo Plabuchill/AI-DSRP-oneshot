@@ -21,3 +21,7 @@ id = "72997bcbd0874ca0ada8dc7a1cac5fbe"
 # LINE_CHANNEL_SECRET / LINE_CHANNEL_ACCESS_TOKEN เป็น secret ห้ามใส่ในไฟล์นี้ ตั้งด้วย:
 #   npx wrangler secret put LINE_CHANNEL_SECRET
 #   npx wrangler secret put LINE_CHANNEL_ACCESS_TOKEN
+
+# แจ้ง อสม. ล่วงหน้าก่อนพ่น (src/asm.js) — ทุกวัน 10:00 UTC = 17:00 น. เวลาไทย
+[triggers]
+crons = ["0 10 * * *"]

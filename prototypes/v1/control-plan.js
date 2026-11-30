@@ -1315,6 +1315,7 @@
         clusterRef: cl ? cl.name + (confirmed[cl.clusterId] ? " (ยืนยันแล้ว)" : " (รอยืนยัน)") : "เคสเดี่ยว",
         riskLevel: cl ? "สูง" : "ปานกลาง",
         patientName: c.patientName,
+        diseaseId: String(c.diseaseId || ""), community: c.community || "", address: c.address || "",
         caseFoundDate: startOfDay(c.found || c.onset),
         sourceFile: c.caseId, sourceUrl: /^https:\/\//.test(c.fileUrl) ? c.fileUrl : "",
         locations: locations
@@ -1344,6 +1345,60 @@
     loadInfo = { loading: false, error: detail.error, windowDays: detail.windowDays };
     renderAreaList();
     renderWorkplanSchedule();
+    syncAsmSchedule(AREAS);
+  }
+
+  /* ---------------------------------------------------------
+     แจ้ง อสม. ล่วงหน้า (FEAT-ASM-04) — ส่งตารางพ่น Day 0/1/7 ของแต่ละจุดไปที่ Worker (asm-sync.js)
+     Worker แจ้งกลุ่ม LINE ของ อสม. ชุมชนนั้นทุกวัน 17:00 น. ก่อนวันพ่น 1 วัน
+     เฉพาะเคสไข้เลือดออก (ยุงลาย) จุดที่ใช้ในแผน ยังพ่นไม่ครบ และ Day 7 ยังไม่ผ่านไป — นอกนั้นสั่งลบออกจากคิว
+     --------------------------------------------------------- */
+  var ASM_SPRAY_DISEASES = ["26", "27", "66"];
+
+  function ymd(d) {
+    return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
+  }
+
+  function communityOfLocation(area, loc) {
+    if (!window.AidsrpTeams) return "";
+    var m = loc.type === "home"
+      ? window.AidsrpTeams.match({ community: area.community, address: loc.address || area.address })
+      : window.AidsrpTeams.match({ address: loc.name });
+    return m ? m.community : "";
+  }
+
+  function syncAsmSchedule(areas) {
+    var entries = [], remove = [];
+    var today = startOfDay(new Date());
+    areas.forEach(function (area) {
+      var active = activeLocTypesByAreaId[area.id] || ["home"];
+      var day7 = new Date(area.caseFoundDate.getFullYear(), area.caseFoundDate.getMonth(), area.caseFoundDate.getDate() + 7);
+      area.locations.forEach(function (loc) {
+        var planKey = area.caseId + ":" + loc.type;
+        var key = getLocationKey(area.id, loc.type);
+        var done = sprayDoneByKey[key] || {};
+        if (ASM_SPRAY_DISEASES.indexOf(area.diseaseId) === -1 || active.indexOf(loc.type) === -1 ||
+            isSprayFullyDone(done) || day7 < today || isNaN(area.caseFoundDate.getTime())) {
+          remove.push(planKey);
+          return;
+        }
+        var entry = workplanEntryByKey[key];
+        entries.push({
+          planKey: planKey,
+          community: communityOfLocation(area, loc),
+          place: loc.type === "home" ? "บ้าน" : "ที่ทำงาน/เรียน",
+          foundDate: ymd(area.caseFoundDate),
+          dayOffset: entry ? entry.dayOffset : "",
+          time: entry ? entry.hour + ":" + entry.minute : "",
+          radius: getRadiusForKey(key, loc),
+          lat: loc.lat, lng: loc.lng,
+          done: { 0: !!done[0], 1: !!done[1], 7: !!done[7] }
+        });
+      });
+    });
+    if (entries.length || remove.length) {
+      document.dispatchEvent(new CustomEvent("aidsrp:asm-schedule", { detail: { entries: entries, remove: remove } }));
+    }
   }
 
   // บันทึกค่าที่เลือกของเคส (ทุกตำแหน่ง) ลงแท็บ "แผนควบคุมโรค" — รวบคำขอที่เกิดติดกันภายใน 0.8 วินาที
@@ -1374,6 +1429,7 @@
       };
     });
     setPlanSaveStatus("กำลังบันทึกแผนลงชีต...", false);
+    syncAsmSchedule([area]);
     document.dispatchEvent(new CustomEvent("aidsrp:save-state", { detail: { tab: "controlPlan", records: records, requestId: "plan:" + area.caseId } }));
   }
 
@@ -1388,6 +1444,10 @@
     var d = e.detail || {};
     if (String(d.requestId || "").indexOf("plan:") !== 0) return;
     setPlanSaveStatus(d.ok ? "บันทึกแผนลงชีตแล้ว " + formatThaiDateTime(new Date()) : "บันทึกแผนลงชีตไม่สำเร็จ: " + (d.error || ""), !d.ok);
+  });
+  document.addEventListener("aidsrp:asm-synced", function (e) {
+    var d = e.detail || {};
+    if (!d.ok) setPlanSaveStatus("ส่งตารางแจ้ง อสม. ไม่สำเร็จ: " + (d.error || ""), true);
   });
   document.addEventListener("aidsrp:cases-loading", function () {
     loadInfo.loading = true;

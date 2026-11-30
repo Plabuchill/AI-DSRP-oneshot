@@ -191,7 +191,9 @@
   /* ---------------------------------------------------------
      Render: Advance-notice queue table
      --------------------------------------------------------- */
+  // คิวจริงย้ายไป asm-queue.js (FEAT-ASM-04) — ตารางจำลองนี้แสดงเฉพาะเมื่อหน้ามี #queue-table-body
   function renderQueueTable() {
+    if (!els.queueTableBody) return;
     els.queueTableBody.innerHTML = "";
 
     QUEUE.forEach(function (row) {
@@ -259,7 +261,7 @@
       renderPhotoGrid();
     });
 
-    els.queueTableBody.addEventListener("click", function (e) {
+    if (els.queueTableBody) els.queueTableBody.addEventListener("click", function (e) {
       var btn = e.target.closest(".btn-toggle-preview");
       if (btn) toggleRowPreview(parseInt(btn.getAttribute("data-row-id"), 10));
     });
