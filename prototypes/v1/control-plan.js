@@ -51,7 +51,7 @@
    keyed by the same pool-item `key` as workplanEntryByKey — so a
    case's home and work locations track spraying completion
    independently). Rows fully done (all 3 days checked) are filtered
-   out of both the rendered table and buildWorkplanText() — see
+   out of both the rendered table and buildWorkplanSheets() — see
    isSprayFullyDone(), renderWorkplanSchedule() below. This only
    affects the workplan schedule table, not the approval-request
    area-selection list/mini-map.
@@ -424,7 +424,8 @@
     approvalPrintView: document.getElementById("approval-print-view"),
     approvalStatus: document.getElementById("approval-status"),
     btnGenerateWorkplan: document.getElementById("btn-generate-workplan"),
-    workplanTextarea: document.getElementById("workplan-textarea"),
+    workplanSheets: document.getElementById("workplan-sheets"),
+    btnPrintWorkplan: document.getElementById("btn-print-workplan"),
     btnConfirmWorkplan: document.getElementById("btn-confirm-workplan"),
     workplanStatus: document.getElementById("workplan-status"),
     workplanScheduleBody: document.getElementById("workplan-schedule-body"),
@@ -495,7 +496,7 @@
   }
 
   // A row is fully done (and should be hidden from the workplan table /
-  // buildWorkplanText()) once all 3 days are checked off.
+  // buildWorkplanSheets()) once all 3 days are checked off.
   function isSprayFullyDone(sprayDone) {
     return !!(sprayDone && sprayDone[0] && sprayDone[1] && sprayDone[7]);
   }
@@ -522,7 +523,7 @@
   // Builds the current {poolItem, entry, sprayDone} rows (one per selected
   // area+location), lazily creating any missing schedule entry / spray-done
   // record, then sorts them per sortWorkplanRows(). Shared by the table
-  // renderer and buildWorkplanText() so both always agree on row order —
+  // renderer and buildWorkplanSheets() so both always agree on row order —
   // includes every row (done or not); callers that only want rows still
   // needing action must filter with isSprayFullyDone() themselves (รอบ 17).
   function getSortedWorkplanRows() {
@@ -1116,58 +1117,176 @@
      mock spray-team assignments/dates/steps (not free-form AI
      generation, see BUILD-PLAN.md assumption)
      --------------------------------------------------------- */
-  function buildWorkplanText() {
-    // Group by team (1->4), sorted soonest -> latest within each team —
-    // matches the table's current row order (รอบ 10). รอบ 17: excludes
-    // rows already fully "พ่นแล้ว" (Day 0/1/7 all checked), matching
-    // exactly what's currently visible in #workplan-schedule-table.
-    var rows = getSortedWorkplanRows().filter(function (row) { return !isSprayFullyDone(row.sprayDone); });
+  /* ---------------------------------------------------------
+     ร่างแผนปฏิบัติงาน (แบบตารางของหน่วยงาน, 2026-11-30) — 1 แผ่นต่อทีมพ่นต่อวัน สำหรับวันที่เลือกในตัวกรอง
+     "กรองดูวันครบกำหนดพ่น" (ล้างตัวกรอง = วันนี้) แถว = ทุกจุดที่มีรอบพ่น Day 0/1/7 (ยังไม่ติ๊กพ่นแล้ว) ตรงกับวันนั้น
+     ใช้วันพ่นจริง (รวมวันที่เลื่อน) — รอบที่ 1/2/3 = Day 0/1/7
+     วัสดุตั้งต้น ดีเซล 4 ลิตร / แก๊สฯ95 1 ลิตร / น้ำยาเคมี 333 ml ต่อจุด (แก้ได้) — ปร.อสม. ติ๊กให้ถ้าระบบแจ้งกลุ่ม อสม.
+     รอบนั้นแล้ว (ครั้งที่ 1 แจ้งเคสใหม่ = Day 0, ครั้งที่ 2-3 = Day 1/7) ปร.ชุมชนติ๊กเอง
+     --------------------------------------------------------- */
+  var WP_DEFAULT_MATERIALS = { diesel: 4, gas: 1, chem: 333 };
+  var WP_ROUNDS = [0, 1, 7];
+  var THAI_MONTHS_FULL = ["มกราคม", "กุมภาพันธ์", "มีนาคม", "เมษายน", "พฤษภาคม", "มิถุนายน", "กรกฎาคม", "สิงหาคม", "กันยายน", "ตุลาคม", "พฤศจิกายน", "ธันวาคม"];
+  var asmSentByPlanRound = {}; // "planKey|round" -> true เมื่อแจ้งกลุ่ม อสม. รอบนั้นแล้ว (จาก asm-sync.js)
+  var wpSheets = []; // [{ teamId, header, rows: [...] }]
+  var wpDate = null;
 
-    var assignmentLines = rows.length > 0
-      ? rows.map(function (row, i) {
-          var poolItem = row.poolItem;
-          var entry = row.entry;
-          var areaText = poolItem.area.patientName + " — " + locDescriptor(poolItem.loc) + " (" + poolItem.households + " หลังคาเรือน, รัศมี " + poolItem.radius + " ม.)";
-          var whenText = "ปฏิบัติงาน Day " + entry.dayOffset + " (" + formatThaiDate(rowSprayDate(poolItem, entry.dayOffset)) + ") เวลา " + entry.hour + ":" + entry.minute + " น.";
-          return (i + 1) + ". ทีมพ่น " + entry.assignedTeamId + " — รับผิดชอบ " + areaText + " — " + whenText;
-        })
-      : ["(ไม่มีรายการที่ต้องปฏิบัติงาน — ทุกรายการพ่นควบคุมโรคครบ Day 0/1/7 แล้ว)"];
+  function formatThaiDateFull(d) {
+    return d.getDate() + " " + THAI_MONTHS_FULL[d.getMonth()] + " " + (d.getFullYear() + 543);
+  }
 
-    var lines = [
-      "แผนปฏิบัติงานควบคุมโรค (ร่างโดยระบบ AI)",
-      "สร้างเมื่อ: " + formatThaiDateTime(new Date()),
-      "",
-      "การมอบหมายทีม:"
-    ].concat(assignmentLines).concat([
-      "",
-      "ขั้นตอนปฏิบัติงาน:",
-      "1. ประชุมทีมและตรวจสอบอุปกรณ์/น้ำยาเคมีก่อนออกปฏิบัติงาน 07:30 น.",
-      "2. แจ้ง อสม./ผู้นำชุมชนในพื้นที่ล่วงหน้า 1 วัน ให้เตรียมเปิดบ้านรับทีมพ่น",
-      "3. พ่นสารเคมีกำจัดยุงลายภายในและรอบบ้านตามรัศมีที่กำหนด เริ่มจากตำแหน่งผู้ป่วยออกไปยังรอบนอก",
-      "4. สำรวจและทำลายแหล่งเพาะพันธุ์ลูกน้ำยุงลาย (ภาชนะขังน้ำ) ควบคู่กับการพ่นสารเคมี",
-      "5. บันทึกภาพถ่ายหน้าบ้าน/สถานที่ที่พ่นแล้วทุกจุด พร้อมพิกัดและเวลา เพื่อใช้ตรวจสอบย้อนหลัง",
-      "6. รายงานผลความคืบหน้าผ่านหน้า Field Tracking ทุก 2 ชั่วโมงระหว่างปฏิบัติงาน",
-      "",
-      "มาตรการป้องกันทีมปฏิบัติงาน:",
-      "- สวมอุปกรณ์ป้องกันส่วนบุคคล (PPE): หน้ากาก แว่นตา ถุงมือ เสื้อแขนยาว ตลอดการพ่นสารเคมี",
-      "- หลีกเลี่ยงการพ่นสารเคมีในบริเวณที่มีอาหาร/แหล่งน้ำดื่มโดยไม่ปิดคลุมป้องกันก่อน",
-      "- พักดื่มน้ำและล้างมือทุก 1 ชั่วโมง งดสูบบุหรี่ระหว่างพ่นสารเคมี",
-      "",
-      "หมายเหตุ: ร่างแผนนี้สร้างโดยระบบ AI จากพื้นที่/ตำแหน่งที่เลือกไว้ในระบบ โปรดตรวจสอบความถูกต้องและปรับแก้ให้เหมาะกับสถานการณ์จริงก่อนใช้งาน"
-    ]);
-    return lines.join("\n");
+  function wpHeaderStorageKey(teamId) { return "aidsrp.workplanTeamHeader." + teamId; }
+
+  function wpLoadHeader(teamId) {
+    try { return localStorage.getItem(wpHeaderStorageKey(teamId)) || ""; } catch (e) { return ""; }
+  }
+
+  function wpSaveHeader(teamId, text) {
+    try { localStorage.setItem(wpHeaderStorageKey(teamId), text); } catch (e) { /* ไม่มีที่เก็บก็ไม่เป็นไร */ }
+  }
+
+  function buildWorkplanSheets(date) {
+    var byTeam = {};
+    getSortedWorkplanRows().forEach(function (row) {
+      var poolItem = row.poolItem, entry = row.entry;
+      WP_ROUNDS.forEach(function (r) {
+        if (row.sprayDone && row.sprayDone[r]) return;
+        if (!sameYMD(rowSprayDate(poolItem, String(r)), date)) return;
+        var planKey = planKeyOf(poolItem);
+        var t = entry.assignedTeamId;
+        (byTeam[t] = byTeam[t] || []).push({
+          seq: poolItem.area.seq || "",
+          name: poolItem.area.patientName || "",
+          phone: poolItem.area.phone || "",
+          time: entry.hour + "." + entry.minute + " น.",
+          sortTime: entry.hour + entry.minute,
+          community: communityOfLocation(poolItem.area, poolItem.loc) || poolItem.area.community || "",
+          place: poolItem.loc.type === "home" ? (poolItem.loc.address || "") : (poolItem.loc.name || ""),
+          round: WP_ROUNDS.indexOf(r) + 1,
+          asm: !!asmSentByPlanRound[planKey + "|" + r],
+          comm: false,
+          diesel: WP_DEFAULT_MATERIALS.diesel, gas: WP_DEFAULT_MATERIALS.gas, chem: WP_DEFAULT_MATERIALS.chem
+        });
+      });
+    });
+    return Object.keys(byTeam).sort().map(function (t) {
+      var rows = byTeam[t].sort(function (x, y) { return x.sortTime.localeCompare(y.sortTime); });
+      return { teamId: parseInt(t, 10), header: wpLoadHeader(t) || ("ทีมพ่น " + t), rows: rows };
+    });
+  }
+
+  function wpNum(v) {
+    var n = parseFloat(String(v).replace(/,/g, ""));
+    return isFinite(n) ? n : 0;
+  }
+
+  function wpTotals(sheet) {
+    return sheet.rows.reduce(function (acc, r) {
+      acc.diesel += wpNum(r.diesel); acc.gas += wpNum(r.gas); acc.chem += wpNum(r.chem);
+      return acc;
+    }, { diesel: 0, gas: 0, chem: 0 });
+  }
+
+  function wpFormatTotal(n) {
+    return Math.round(n * 100) / 100 === Math.round(n) ? Math.round(n).toLocaleString("en-US") : (Math.round(n * 100) / 100).toLocaleString("en-US");
+  }
+
+  // editable = ตารางบนเว็บ (มีช่องกรอก), ไม่ editable = ฉบับพิมพ์ (ข้อความล้วน)
+  function wpSheetHtml(sheet, si, editable) {
+    var totals = wpTotals(sheet);
+    var cell = function (ri, field, value, cls) {
+      return editable
+        ? '<input type="text" class="wp-input ' + (cls || "") + '" data-sheet="' + si + '" data-row="' + ri + '" data-field="' + field + '" value="' + escapeHtml(value) + '">'
+        : escapeHtml(value);
+    };
+    var check = function (ri, field, on) {
+      return editable
+        ? '<input type="checkbox" class="wp-check" data-sheet="' + si + '" data-row="' + ri + '" data-field="' + field + '"' + (on ? " checked" : "") + ' aria-label="' + (field === "asm" ? "ประสาน อสม." : "ประสานชุมชน") + '">'
+        : '<span class="wp-box">' + (on ? "&#10003;" : "") + "</span>";
+    };
+    var rowsHtml = sheet.rows.length ? sheet.rows.map(function (r, ri) {
+      return "<tr>" +
+        '<td class="wp-c">' + (ri + 1) + "</td>" +
+        '<td class="wp-c">' + escapeHtml(r.seq) + "</td>" +
+        '<td><div>' + escapeHtml(r.name) + '</div><div class="wp-sub">' + escapeHtml(r.phone) + "</div></td>" +
+        '<td class="wp-c">' + cell(ri, "time", r.time, "wp-time") + "</td>" +
+        '<td class="wp-c">' + escapeHtml(r.community) + "</td>" +
+        "<td>" + cell(ri, "place", r.place, "wp-place") + "</td>" +
+        '<td class="wp-c">' + r.round + "</td>" +
+        '<td class="wp-c">' + check(ri, "asm", r.asm) + "</td>" +
+        '<td class="wp-c">' + check(ri, "comm", r.comm) + "</td>" +
+        '<td class="wp-c">' + cell(ri, "diesel", r.diesel, "wp-num") + "</td>" +
+        '<td class="wp-c">' + cell(ri, "gas", r.gas, "wp-num") + "</td>" +
+        '<td class="wp-c">' + cell(ri, "chem", r.chem, "wp-num") + "</td>" +
+        "</tr>";
+    }).join("") : '<tr><td colspan="12" class="wp-c">ไม่มีจุดพ่นของทีมนี้ในวันที่เลือก</td></tr>';
+    return '<div class="wp-sheet">' +
+      '<div class="wp-title">แผนการปฏิบัติงานป้องกันและควบคุมโรคไข้เลือดออก พ.ศ.' + (wpDate.getFullYear() + 543) + "</div>" +
+      '<div class="wp-head-row">' +
+        '<div class="wp-team">' + (editable
+          ? '<input type="text" class="wp-input wp-team-input" data-sheet="' + si + '" data-field="header" value="' + escapeHtml(sheet.header) + '" placeholder="ทีมพ่น / หัวหน้าทีม / เบอร์โทร" aria-label="ชื่อทีมพ่น หัวหน้าทีม และเบอร์โทร">'
+          : escapeHtml(sheet.header)) + "</div>" +
+        '<div class="wp-date">วันที่ ' + escapeHtml(formatThaiDateFull(wpDate)) + "</div>" +
+      "</div>" +
+      '<table class="wp-table">' +
+        "<thead>" +
+          '<tr><th rowspan="2">ลำดับ</th><th rowspan="2">รายที่</th><th rowspan="2">ชื่อ-สกุล</th><th rowspan="2">เวลา</th><th rowspan="2">ชุมชน</th>' +
+          '<th rowspan="2">สถานที่</th><th rowspan="2">รอบที่</th><th colspan="2">ประสาน</th><th colspan="3">รายการวัสดุวิทยาศาสตร์ที่เบิก</th></tr>' +
+          "<tr><th>ปร.อสม.</th><th>ปร.ชุมชน</th><th>ดีเซล<br>(ลิตร)</th><th>แก๊สฯ95<br>(ลิตร)</th><th>น้ำยาเคมี<br>(ml)</th></tr>" +
+        "</thead>" +
+        "<tbody>" + rowsHtml + "</tbody>" +
+        '<tfoot><tr><td colspan="9" class="wp-c"><strong>รวม</strong></td>' +
+          '<td class="wp-c" data-total="diesel"><strong>' + wpFormatTotal(totals.diesel) + "</strong></td>" +
+          '<td class="wp-c" data-total="gas"><strong>' + wpFormatTotal(totals.gas) + "</strong></td>" +
+          '<td class="wp-c" data-total="chem"><strong>' + wpFormatTotal(totals.chem) + "</strong></td></tr></tfoot>" +
+      "</table>" +
+      '<div class="wp-note">**เวลาอาจมีการเปลี่ยนแปลงเล็กน้อยตามสถานการณ์ในการออกพื้นที่</div>' +
+    "</div>";
+  }
+
+  function renderWorkplanSheets() {
+    if (!wpSheets.length) {
+      els.workplanSheets.innerHTML = '<p class="area-select-summary">ไม่มีจุดพ่นในวันที่ ' + escapeHtml(formatThaiDateFull(wpDate)) +
+        ' — เลือกวันอื่นที่ "กรองดูวันครบกำหนดพ่น" ด้านบน แล้วกดสร้างร่างแผนใหม่</p>';
+      return;
+    }
+    els.workplanSheets.innerHTML = wpSheets.map(function (sh, i) { return wpSheetHtml(sh, i, true); }).join("");
   }
 
   function generateWorkplan() {
-    els.workplanTextarea.value = buildWorkplanText();
-    els.btnConfirmWorkplan.disabled = false;
+    wpDate = getWorkplanFilterDate() || startOfDay(new Date());
+    wpSheets = buildWorkplanSheets(wpDate);
+    renderWorkplanSheets();
+    els.btnConfirmWorkplan.disabled = !wpSheets.length;
+    els.btnPrintWorkplan.style.display = wpSheets.length ? "" : "none";
     els.workplanStatus.innerHTML = "";
   }
 
-  function confirmWorkplan() {
-    var text = els.workplanTextarea.value.trim();
-    if (!text) return;
+  // พิมพ์/บันทึก PDF — เปิดหน้าต่างใหม่ที่มีแค่ตาราง (ค่าที่แก้ล่าสุด) แล้วสั่งพิมพ์
+  function printWorkplan() {
+    if (!wpSheets.length) return;
+    var w = window.open("", "_blank");
+    if (!w) { els.workplanStatus.textContent = "เบราว์เซอร์บล็อกหน้าต่างพิมพ์ — อนุญาตป๊อปอัปสำหรับเว็บนี้แล้วลองอีกครั้ง"; return; }
+    var css =
+      "@page{size:A4 landscape;margin:12mm}body{font-family:'Sarabun','TH Sarabun New',Tahoma,sans-serif;color:#000;margin:0}" +
+      ".wp-sheet{page-break-after:always}.wp-sheet:last-child{page-break-after:auto}" +
+      ".wp-title{text-align:center;font-size:20pt;font-weight:700;border:1px solid #000;padding:6px;margin-bottom:6px}" +
+      ".wp-head-row{display:flex;align-items:baseline;margin-bottom:6px}.wp-team{color:#c00;font-weight:700;font-size:13pt;flex:1}" +
+      ".wp-date{font-size:17pt;font-weight:700;flex:2;text-align:center;padding-right:16%}" +
+      ".wp-table{width:100%;border-collapse:collapse;font-size:12pt}.wp-table th,.wp-table td{border:1px solid #000;padding:4px 6px;vertical-align:middle}" +
+      ".wp-table th{background:#dde8f6}.wp-c{text-align:center}.wp-sub{margin-top:4px}" +
+      ".wp-box{display:inline-block;width:16px;height:16px;border:1.5px solid #000;line-height:16px;font-weight:700}" +
+      ".wp-note{color:#c00;margin-top:6px;font-size:11pt}";
+    w.document.write('<!doctype html><html lang="th"><head><meta charset="utf-8"><title>แผนปฏิบัติงาน ' + escapeHtml(formatThaiDateFull(wpDate)) +
+      "</title><style>" + css + "</style></head><body>" +
+      wpSheets.map(function (sh, i) { return wpSheetHtml(sh, i, false); }).join("") + "</body></html>");
+    w.document.close();
+    w.focus();
+    setTimeout(function () { w.print(); }, 300);
+  }
 
+  function confirmWorkplan() {
+    if (!wpSheets.length) return;
     els.workplanStatus.innerHTML = '<span class="badge badge-confirmed">' + ICON_CHECK + "ยืนยันใช้แผนนี้แล้ว &middot; " + formatThaiDateTime(new Date()) + "</span>";
 
     // รอบ 20: once the workplan is confirmed, carry the user straight on
@@ -1343,6 +1462,27 @@
     els.approvalTextarea.addEventListener("input", syncApprovalPrintView);
     els.btnGenerateWorkplan.addEventListener("click", generateWorkplan);
     els.btnConfirmWorkplan.addEventListener("click", confirmWorkplan);
+    els.btnPrintWorkplan.addEventListener("click", printWorkplan);
+    // แก้ค่าในตารางร่างแผน (เวลา/สถานที่/วัสดุ/หัวทีม/ติ๊กประสาน) — เก็บไว้ใน wpSheets และคำนวณยอดรวมใหม่
+    els.workplanSheets.addEventListener("input", function (e) {
+      var el = e.target.closest("[data-sheet]");
+      if (!el) return;
+      var sh = wpSheets[parseInt(el.getAttribute("data-sheet"), 10)];
+      var field = el.getAttribute("data-field");
+      if (!sh) return;
+      if (field === "header") { sh.header = el.value; wpSaveHeader(sh.teamId, el.value); return; }
+      var row = sh.rows[parseInt(el.getAttribute("data-row"), 10)];
+      if (!row) return;
+      row[field] = el.type === "checkbox" ? el.checked : el.value;
+      if (field === "diesel" || field === "gas" || field === "chem") {
+        var t = wpTotals(sh);
+        var foot = el.closest(".wp-sheet");
+        ["diesel", "gas", "chem"].forEach(function (k) { foot.querySelector('[data-total="' + k + '"] strong').textContent = wpFormatTotal(t[k]); });
+      }
+    });
+    els.workplanSheets.addEventListener("change", function (e) {
+      if (e.target.classList.contains("wp-check")) e.target.dispatchEvent(new Event("input", { bubbles: true }));
+    });
   }
 
   /* ---------------------------------------------------------
@@ -1383,6 +1523,7 @@
         riskLevel: cl ? "สูง" : "ปานกลาง",
         patientName: c.patientName,
         diseaseId: String(c.diseaseId || ""), community: c.community || "", address: c.address || "",
+        seq: c.seq || "", phone: (c.row && c.row.phone) || "",
         caseFoundDate: startOfDay(c.found || c.onset),
         sourceFile: c.caseId, sourceUrl: /^https:\/\//.test(c.fileUrl) ? c.fileUrl : "",
         locations: locations
@@ -1517,6 +1658,15 @@
     var d = e.detail || {};
     if (String(d.requestId || "").indexOf("plan:") !== 0) return;
     setPlanSaveStatus(d.ok ? "บันทึกแผนลงชีตแล้ว " + formatThaiDateTime(new Date()) : "บันทึกแผนลงชีตไม่สำเร็จ: " + (d.error || ""), !d.ok);
+  });
+  document.addEventListener("aidsrp:asm-queue", function (e) {
+    var d = e.detail || {};
+    if (!d.ok) return;
+    asmSentByPlanRound = {};
+    (d.rows || []).forEach(function (row) {
+      if (row.newCaseSentAt) asmSentByPlanRound[row.planKey + "|0"] = true;
+      (row.rounds || []).forEach(function (r) { if (r.status === "sent") asmSentByPlanRound[row.planKey + "|" + r.round] = true; });
+    });
   });
   document.addEventListener("aidsrp:asm-dates", function (e) {
     var d = e.detail || {};

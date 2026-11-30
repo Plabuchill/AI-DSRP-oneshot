@@ -155,9 +155,11 @@
         <button type="button" class="btn btn-primary" id="btn-generate-workplan">สร้างร่างแผนปฏิบัติงาน</button>
       </div>
 
-      <textarea class="report-textarea" id="workplan-textarea" rows="16" aria-label="ร่างแผนปฏิบัติงานควบคุมโรค (แก้ไขได้)" placeholder="ร่างแผนปฏิบัติงานจะปรากฏที่นี่หลังกด “สร้างร่างแผนปฏิบัติงาน” — สามารถแก้ไขข้อความได้ก่อนยืนยันใช้งาน"></textarea>
+      <p class="area-select-summary">ร่างแผนแยกแผ่นละทีมพ่น สำหรับวันที่เลือกใน "กรองดูวันครบกำหนดพ่น" (ล้างตัวกรอง = วันนี้) — แก้เวลา/สถานที่/ชื่อทีม/ปริมาณวัสดุ และติ๊กประสานได้ก่อนพิมพ์ · ปร.อสม. ติ๊กให้เองถ้าระบบแจ้งกลุ่ม อสม. รอบนั้นแล้ว</p>
+      <div id="workplan-sheets" class="wp-sheets" aria-live="polite"></div>
 
       <div class="report-actions">
+        <button type="button" class="btn btn-outline" id="btn-print-workplan" style="display:none;">พิมพ์ / บันทึก PDF</button>
         <button type="button" class="btn btn-outline" id="btn-confirm-workplan" disabled>ยืนยันใช้แผนนี้</button>
         <span class="report-status" id="workplan-status"></span>
       </div>
