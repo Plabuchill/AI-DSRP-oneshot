@@ -25,14 +25,8 @@
      is corrected during inline edit. Unknown subdistrict values
      keep the case's existing team assignment unchanged.
      --------------------------------------------------------- */
-  var SUBDISTRICT_TEAM_MAP = {
-    "บ้านเป็ด": 3,
-    "หนองบัว": 3,
-    "ท่าช้าง": 2,
-    "สันติสุข": 1,
-    "คลองใหญ่": 4,
-    "เกาะแก้ว": 5
-  };
+  // ทีมรับผิดชอบหาจากตารางชุมชน -> ทีมของเทศบาล (team-routing.js) — ดู autoAssignTeam()
+  var TEAM_ROUTING = window.AidsrpTeams;
 
   /* ---------------------------------------------------------
      โรคตามแบบ รง.506 (รหัส + ชื่อ) — คัดจากตัวอย่างฟอร์มจริงที่ผู้ใช้ส่งมา เฉพาะรายการที่อ่านชัดเจน
@@ -155,15 +149,24 @@
     ].filter(Boolean).join(" ");
   }
 
-  // หาตำบลจากข้อความที่อยู่ช่องเดียว (ต้นทางส่งให้ทีมสอบสวนโรคตามตำบล) — ตำบลที่ระบบรู้จักก่อน ไม่เจอลองจับ "ต./ตำบล <ชื่อ>"
+  // หาตำบลจากข้อความที่อยู่ช่องเดียว — จับ "ต./ตำบล <ชื่อ>"
   function detectSubdistrict(address) {
-    address = String(address || "");
-    var known = Object.keys(SUBDISTRICT_TEAM_MAP);
-    for (var i = 0; i < known.length; i++) {
-      if (address.indexOf(known[i]) !== -1) return known[i];
-    }
-    var m = address.match(/(?:ต\.|ตำบล)\s*([^\s]+)/);
+    var m = String(address || "").match(/(?:ต\.|ตำบล)\s*([^\s]+)/);
     return m ? m[1] : "";
+  }
+
+  // จับคู่ทีมจากชุมชน (ฟอร์มทะเบียน) หรือชื่อชุมชนในที่อยู่ — ไม่ทับทีมที่เจ้าหน้าที่เลือกเอง
+  // ไม่พบในตาราง = ไม่มีทีม (ต้องเลือกเองก่อนยืนยัน) แทนการเดาทีม 1 ให้แจ้งผิดกลุ่ม
+  function autoAssignTeam(c) {
+    if (c._teamManual) return;
+    var m = TEAM_ROUTING.match({ community: c.extra && c.extra.homeCommunity, address: c.address });
+    if (m) {
+      c.zone = m.team;
+      c._teamVia = m.via === "community" ? "จับคู่จากชุมชน " + m.community : "พบชุมชน " + m.community + " ในที่อยู่";
+    } else if (c._teamVia !== "ข้อมูลตัวอย่าง") {
+      c.zone = null;
+      c._teamVia = "";
+    }
   }
 
   /* ---------------------------------------------------------
@@ -318,6 +321,7 @@
   // exactly. Also seed the editing-mode flag used by the manual
   // lat/long entry flow below.
   CASES.forEach(function (c, idx) {
+    c._teamVia = "ข้อมูลตัวอย่าง";
     c.caseId = "DEMO-" + ("00" + c.id).slice(-3); // เคสตัวอย่าง — แยกออกจากเคสจริงในชีตได้ด้วย prefix
     c._originalMapX = c.mapX;
     c._originalMapY = c.mapY;
@@ -592,13 +596,27 @@
       return (
         '<div class="edit-field-group">' +
           '<input type="text" class="input-inline" data-field="address" value="' + escapeHtml(c.address) + '" placeholder="บ้านเลขที่ หมู่ ตำบล อำเภอ จังหวัด" aria-label="ที่อยู่ขณะป่วย">' +
-          '<span class="cell-secondary edit-hint">ทีมรับผิดชอบจะปรับอัตโนมัติเมื่อบันทึก ถ้าตำบลในที่อยู่ตรงกับพื้นที่ที่ระบบรู้จัก</span>' +
+          '<span class="cell-secondary edit-hint">ทีมรับผิดชอบจะจับคู่ใหม่เมื่อบันทึก ถ้าพบชื่อชุมชนของเทศบาลในที่อยู่</span>' +
         "</div>"
+      );
+    }
+    if (c.status === "confirmed") {
+      return (
+        '<span class="cell-primary">' + escapeHtml(c.address) + "</span>" +
+        '<span class="cell-secondary">ทีมรับผิดชอบ: ' + escapeHtml(TEAMS[c.zone] || "-") + "</span>"
       );
     }
     return (
       '<span class="cell-primary">' + escapeHtml(c.address) + "</span>" +
-      '<span class="cell-secondary">ทีมรับผิดชอบ: ' + TEAMS[c.zone] + "</span>"
+      '<label class="cell-secondary team-pick">ทีมรับผิดชอบ ' +
+        '<select class="input-inline input-inline-md select-team" data-id="' + c.id + '" aria-label="ทีมรับผิดชอบ">' +
+          '<option value="">-- เลือกทีม --</option>' +
+          [1, 2, 3, 4, 5].map(function (t) {
+            return '<option value="' + t + '"' + (c.zone === t ? " selected" : "") + ">" + TEAMS[t] + "</option>";
+          }).join("") +
+        "</select></label>" +
+      '<span class="cell-secondary' + (c.zone ? "" : " upload-ocr-status-error") + '">' +
+        escapeHtml(c._teamManual ? "เลือกเอง" : (c._teamVia || "ไม่พบชุมชนในตารางทีม — กรุณาเลือกทีม")) + "</span>"
     );
   }
 
@@ -770,6 +788,7 @@
     if (!String(c.address || "").trim()) missing.push("ที่อยู่ขณะป่วย");
     if (!String(c.onsetDate || "").trim()) missing.push("วันที่เริ่มป่วย");
     if (!c.diseaseId) missing.push("โรค");
+    if (!c.zone) missing.push("ทีมรับผิดชอบ");
     if (missing.length) {
       alert("ยังยืนยันไม่ได้ กรุณากรอก/เลือกให้ครบ: " + missing.join(", "));
       return;
@@ -909,7 +928,7 @@
       diseaseId: diseaseId,
       _diseaseFromOcr: !!diseaseId,
       // ตำบลไม่ตรงกับพื้นที่ที่ระบบรู้จัก (mock) -> เข้าทีมสอบสวนโรค เขต 1 เป็นค่าเริ่มต้นไปก่อน
-      zone: SUBDISTRICT_TEAM_MAP.hasOwnProperty(subdistrict) ? SUBDISTRICT_TEAM_MAP[subdistrict] : 1,
+      zone: null,
       geoAccuracy: coords ? "high" : "low",
       geoAdjusted: false,
       status: "pending",
@@ -929,7 +948,8 @@
     ["gender", "age", "occupation", "phone", "workplace", "hospital", "foundDate"].forEach(function (k) {
       if (fields[k]) newCase.extra[k] = String(fields[k]);
     });
-    if (Object.keys(newCase.extra).length) newCase._showRegister = true; // ส่งไปเก็บใน Google Drive ตอนบันทึกลงชีตครั้งแรก (case-intake-sheet.js)
+    if (Object.keys(newCase.extra).length) newCase._showRegister = true;
+    autoAssignTeam(newCase); // ส่งไปเก็บใน Google Drive ตอนบันทึกลงชีตครั้งแรก (case-intake-sheet.js)
     // OCR อ่านได้น้อยกว่า 2 ช่องหลัก (ชื่อ/เลขบัตร/ที่อยู่/วันที่เริ่มป่วย) = ถือว่าอ่านไม่ได้ (มักเป็นลายมือ)
     var filledMain = [newCase.patientName, newCase.nationalId.length === 13 ? "x" : "", newCase.address, newCase.onsetDate]
       .filter(Boolean).length;
@@ -997,13 +1017,10 @@
       c[field] = field === "nationalId" ? value.replace(/\D/g, "") : value;
     });
 
-    // Auto-route: if the subdistrict in the corrected address matches a known area, reassign
-    // the responsible team. Unknown subdistrict values keep the current team.
+    // Auto-route: re-match the responsible team from the community table (unless chosen manually)
     var newSubdistrict = detectSubdistrict(c.address);
     if (newSubdistrict) c.subdistrict = newSubdistrict;
-    if (newSubdistrict && SUBDISTRICT_TEAM_MAP.hasOwnProperty(newSubdistrict)) {
-      c.zone = SUBDISTRICT_TEAM_MAP[newSubdistrict];
-    }
+    autoAssignTeam(c);
 
     editingId = null;
     renderOCRTable();
@@ -1143,6 +1160,22 @@
     }
 
     els.ocrTableBody.addEventListener("change", function (e) {
+      var teamSel = e.target.closest(".select-team");
+      if (teamSel) {
+        var tc = getCaseById(parseInt(teamSel.getAttribute("data-id"), 10));
+        if (!tc) return;
+        tc.zone = teamSel.value ? parseInt(teamSel.value, 10) : null;
+        tc._teamManual = !!teamSel.value;
+        if (!teamSel.value) autoAssignTeam(tc);
+        renderOCRTable();
+        return;
+      }
+      var commField = e.target.closest('[data-reg="homeCommunity"]');
+      if (commField) {
+        var cc = getCaseById(parseInt(commField.closest("[data-register-id]").getAttribute("data-register-id"), 10));
+        if (cc) { autoAssignTeam(cc); renderOCRTable(); }
+        return;
+      }
       var select = e.target.closest(".select-disease-type");
       if (!select) return;
       var c = getCaseById(parseInt(select.getAttribute("data-id"), 10));
