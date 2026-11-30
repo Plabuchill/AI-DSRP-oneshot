@@ -1,6 +1,6 @@
 // คิวแจ้ง อสม. (FEAT-ASM-04) — ข้อมูลจริงจาก Worker (/asm/queue) แทนตารางจำลองเดิม — 3 ครั้งต่อเคสไข้เลือดออก:
 // ครั้งที่ 1 รับแจ้งเคสใหม่ (ส่งจากหน้า Case Intake ตอนกดยืนยัน), ครั้งที่ 2-3 พ่นยา Day 1 / Day 7
-// (Worker ส่งอัตโนมัติทุกวัน 17:00 น. ก่อนวันพ่น 1 วัน) ปุ่ม "ส่งตอนนี้" ใช้กับรอบที่พ่นวันนี้/ส่งซ้ำ
+// (Worker ส่งอัตโนมัติทุกวัน 16:00 น. ก่อนวันพ่น 1 วัน) ปุ่ม "ส่งตอนนี้" ใช้กับรอบที่พ่นวันนี้/ส่งซ้ำ
 
 import { callWorker } from "./worker-client.js";
 
@@ -42,7 +42,7 @@ function roundCell(row, r) {
   const canSend = row.community && row.bound && (r.status === "pending" || r.status === "sent");
   return '<td><div class="geo-cell">' +
     "<span>พ่น " + esc(thaiDate(r.date)) + "</span>" +
-    '<span class="cell-secondary">แจ้ง ' + esc(thaiDate(r.notifyOn)) + " 17:00 น.</span>" +
+    '<span class="cell-secondary">แจ้ง ' + esc(thaiDate(r.notifyOn)) + " 16:00 น.</span>" +
     '<span class="badge ' + st[1] + '">' + esc(st[0]) + "</span>" +
     (canSend ? '<button type="button" class="btn btn-outline btn-sm btn-asm-send" data-plan="' + esc(row.planKey) + '" data-round="' + r.round + '">' +
       (r.status === "sent" ? "ส่งซ้ำ" : "ส่งตอนนี้") + "</button>" : "") +
@@ -89,7 +89,7 @@ async function load() {
     const r = await callWorker("/asm/queue", {});
     rows = r.rows || [];
     render();
-    setStatus(rows.length + " จุดพ่น · ส่งอัตโนมัติทุกวัน 17:00 น. ก่อนวันพ่น 1 วัน", false);
+    setStatus(rows.length + " จุดพ่น · ส่งอัตโนมัติทุกวัน 16:00 น. ก่อนวันพ่น 1 วัน", false);
   } catch (err) {
     setStatus("โหลดคิวไม่สำเร็จ: " + err.message, true);
   }

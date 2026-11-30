@@ -22,6 +22,6 @@ id = "72997bcbd0874ca0ada8dc7a1cac5fbe"
 #   npx wrangler secret put LINE_CHANNEL_SECRET
 #   npx wrangler secret put LINE_CHANNEL_ACCESS_TOKEN
 
-# แจ้ง อสม. ล่วงหน้าก่อนพ่น (src/asm.js) — ทุกวัน 10:00 UTC = 17:00 น. เวลาไทย
+# แจ้ง อสม. ล่วงหน้าก่อนพ่น (src/asm.js) — ทุกวัน 09:00 UTC = 16:00 น. เวลาไทย
 [triggers]
-crons = ["0 10 * * *"]
+crons = ["0 9 * * *"]
