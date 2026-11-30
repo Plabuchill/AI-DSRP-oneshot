@@ -1,5 +1,5 @@
 /* =========================================================
-   AI-DSRP — นิยามช่องตาม "ทะเบียนผู้ป่วย" ของหน่วยงาน (58 คอลัมน์ในชีต) + ตารางรหัสอ้างอิง
+   AI-DSRP — นิยามช่องตาม "ทะเบียนผู้ป่วย" ของหน่วยงาน (51 คอลัมน์ในชีต — เอา วันที่ควบคุมโรค, HI/CI-1, วันที่ 3, HI/CI-3, มาตรฐานการควบคุมโรค(Day1) ออกแล้ว 2026-11-30) + ตารางรหัสอ้างอิง
    ใช้ร่วมกันโดย case-intake.js (ฟอร์มใน OCR Review) และ case-intake-sheet.js (ฟอร์มแก้ไขจากตารางชีต)
    key ต้องตรงกับ key ใน apps-script/case-sheet/Code.gs — ชื่อ label ตรงกับหัวคอลัมน์ในชีต
    classic script (ไม่ใช่ module) → window.AidsrpRegister
@@ -9,6 +9,9 @@
 
   /* ---------- ตารางรหัสอ้างอิง (จากชีตอ้างอิงของหน่วยงาน) ---------- */
   var SEX = [{ code: "1", name: "ชาย" }, { code: "2", name: "หญิง" }];
+
+  // การควบคุมโรค — ควบคุมได้ภายในกี่ชั่วโมง (เจ้าหน้าที่เลือกเอง, ผู้ใช้กำหนด 2026-11-30)
+  var CONTROL_WINDOWS = [{ name: "ภายใน 24 ชั่วโมง" }, { name: "ภายใน 48 ชั่วโมง" }, { name: "ภายใน 72 ชั่วโมง" }];
 
   var OCCUPATIONS = [
     "เกษตร", "ข้าราชการ", "รับจ้าง", "ค้าขาย", "งานบ้าน", "นักเรียน", "ทหารและตำรวจ", "ประมง", "ครู",
@@ -134,13 +137,10 @@
     ] },
     { title: "การควบคุมโรค", fields: [
       { key: "controlSites", label: "ควบคุมโรค (แห่ง)", type: "number" },
-      { key: "controlDate", label: "วันที่ควบคุมโรค", type: "date" },
       { key: "day0", label: "วันที่ 0", type: "date" }, { key: "hi0", label: "HI-0", type: "number" }, { key: "ci0", label: "CI-0", type: "number" },
-      { key: "day1", label: "วันที่ 1", type: "date" }, { key: "hi1", label: "HI-1", type: "number" }, { key: "ci1", label: "CI-1", type: "number" },
-      { key: "day3", label: "วันที่ 3", type: "date" }, { key: "hi3", label: "HI-3", type: "number" }, { key: "ci3", label: "CI-3", type: "number" },
+      { key: "day1", label: "วันที่ 1", type: "date" },
       { key: "day7", label: "วันที่ 7", type: "date" }, { key: "hi7", label: "HI-7", type: "number" }, { key: "ci7", label: "CI-7", type: "number" },
-      { key: "controlStandard", label: "มาตรฐานการควบคุมโรค (Day1)" },
-      { key: "controlResult", label: "การควบคุมโรค", wide: true }
+      { key: "controlResult", label: "การควบคุมโรค", type: "select", options: CONTROL_WINDOWS }
     ] },
     { title: "น้ำมัน / สารเคมี", fields: [
       { key: "diesel1", label: "1. ดีเซล (ลิตร)", type: "number" },
@@ -213,6 +213,9 @@
             var options = f.type === "disease"
               ? (opts.diseases || []).map(function (d) { return { value: d.id, text: d.id + " " + d.name }; })
               : f.options.map(function (o) { return { value: f.showCode ? o.code : o.name, text: f.showCode ? o.code + " " + o.name : o.name }; });
+            if (v[f.key] && !options.some(function (o) { return o.value === String(v[f.key]); })) {
+              options = options.concat([{ value: String(v[f.key]), text: String(v[f.key]) + " (ค่าเดิม)" }]);
+            }
             input = '<select id="' + id + '" data-reg="' + f.key + '"><option value="">-- เลือก --</option>' +
               options.map(function (o) {
                 return '<option value="' + esc(o.value) + '"' + (String(v[f.key]) === o.value ? " selected" : "") + ">" + esc(o.text) + "</option>";
