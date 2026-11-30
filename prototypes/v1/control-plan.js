@@ -1377,8 +1377,10 @@
         var planKey = area.caseId + ":" + loc.type;
         var key = getLocationKey(area.id, loc.type);
         var done = sprayDoneByKey[key] || {};
+        // พ้น Day 7 แล้ว: ไม่ส่งและไม่สั่งลบ — Worker ลบเองตามวันพ่นจริง (อาจถูกเลื่อนในหน้า ASM Coordination)
+        if (day7 < today) return;
         if (ASM_SPRAY_DISEASES.indexOf(area.diseaseId) === -1 || active.indexOf(loc.type) === -1 ||
-            isSprayFullyDone(done) || day7 < today || isNaN(area.caseFoundDate.getTime())) {
+            isSprayFullyDone(done) || isNaN(area.caseFoundDate.getTime())) {
           remove.push(planKey);
           return;
         }

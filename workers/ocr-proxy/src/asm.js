@@ -61,6 +61,11 @@ function cleanEntry(e) {
   };
 }
 
+// วันพ่นของรอบนี้ — เจ้าหน้าที่เลื่อนได้จากหน้า ASM Coordination (/asm/reschedule) ไม่งั้นใช้ค่าปกติ วันพบเคส + Day
+export function sprayDate(entry, round) {
+  return (entry.dates && entry.dates[round]) || addDays(entry.foundDate, round);
+}
+
 function roundLabel(r) {
   return "พ่นยา Day " + r + " (แจ้ง อสม. ครั้งที่ " + (ROUNDS.indexOf(r) + 2) + " จาก 3)";
 }
@@ -80,14 +85,15 @@ export function buildNewCaseMessage(community, today) {
 }
 
 export function buildAsmMessage(entry, round, today) {
-  const date = addDays(entry.foundDate, round);
+  const date = sprayDate(entry, round);
+  const moved = entry.dates && entry.dates[round] ? " (เลื่อนจากกำหนดเดิม " + thaiDate(addDays(entry.foundDate, round)) + ")" : "";
   const rel = date === today ? "วันนี้ " : date === addDays(today, 1) ? "พรุ่งนี้ " : "";
   const time = String(round) === entry.dayOffset && entry.time ? " เวลา " + entry.time + " น." : "";
   const lines = [
     "📢 แจ้งกำหนดพ่นสารเคมีกำจัดยุงลาย",
     "ชุมชน: " + (entry.community || "-"),
     "รอบ: " + roundLabel(round),
-    "วันที่: " + rel + thaiDate(date) + (time || " (ทีมพ่นจะแจ้งเวลาอีกครั้ง)"),
+    "วันที่: " + rel + thaiDate(date) + (time || " (ทีมพ่นจะแจ้งเวลาอีกครั้ง)") + moved,
     "พื้นที่พ่น: รัศมี " + entry.radius + " ม." + (entry.lat != null ? " รอบจุด https://www.google.com/maps?q=" + entry.lat + "," + entry.lng : "")
   ];
   lines.push(
@@ -114,7 +120,8 @@ async function listEntries(env) {
   return out;
 }
 
-function sentKey(entry, round) { return round + "@" + addDays(entry.foundDate, round); }
+// แจ้งแล้วนับต่อ "รอบ + วันพ่น" — ถ้าเลื่อนวันพ่น รอบนั้นจะถูกแจ้งใหม่ตามวันใหม่
+function sentKey(entry, round) { return round + "@" + sprayDate(entry, round); }
 
 async function sendRound(env, entry, round, today) {
   if (!entry.community) throw new Error("ไม่ทราบชุมชนของจุดพ่นนี้ (กรอกช่อง \"ชุมชน (ที่อยู่)\" ของเคสในทะเบียน)");
@@ -129,7 +136,7 @@ async function sendRound(env, entry, round, today) {
 // รอบพ่นทั้งหมดของจุดนี้ + สถานะ (ใช้แสดงคิวในหน้า ASM Coordination)
 function roundsOf(entry, today, bound) {
   return ROUNDS.map(function (r) {
-    const date = addDays(entry.foundDate, r);
+    const date = sprayDate(entry, r);
     const sentAt = entry.sent && entry.sent[sentKey(entry, r)];
     let status;
     if (entry.done[r]) status = "done";
@@ -137,7 +144,8 @@ function roundsOf(entry, today, bound) {
     else if (date < today) status = "past";
     else if (!entry.community || !bound) status = "unbound";
     else status = "pending";
-    return { round: r, date: date, notifyOn: addDays(date, -1), status: status, sentAt: sentAt || "" };
+    return { round: r, date: date, defaultDate: addDays(entry.foundDate, r), moved: !!(entry.dates && entry.dates[r]),
+      notifyOn: addDays(date, -1), status: status, sentAt: sentAt || "" };
   });
 }
 
@@ -151,6 +159,7 @@ export async function handleAsmApi(path, body, env) {
       if (!e) continue;
       const old = await env.LINE_GROUPS.get("asm:" + e.planKey, "json");
       e.sent = old && old.sent ? old.sent : {};
+      if (old && old.dates && old.foundDate === e.foundDate) e.dates = old.dates; // คงวันที่เลื่อนไว้ ถ้าวันพบเคสไม่เปลี่ยน
       if (old && JSON.stringify(old) === JSON.stringify(e)) continue; // ไม่เขียนซ้ำ (ประหยัดโควตาเขียน KV)
       await env.LINE_GROUPS.put("asm:" + e.planKey, JSON.stringify(e));
       saved++;
@@ -196,6 +205,28 @@ export async function handleAsmApi(path, body, env) {
     return { status: 200, body: { ok: true, community: community } };
   }
 
+  // เลื่อนวันพ่นของรอบ (date = "YYYY-MM-DD") หรือคืนค่าปกติ (date = "")
+  if (path === "/asm/reschedule") {
+    const planKey = text(body.planKey, 80);
+    const round = parseInt(body.round, 10);
+    const date = text(body.date, 10);
+    if (ROUNDS.indexOf(round) === -1) return { status: 400, body: { error: "รอบพ่นต้องเป็น Day 1 หรือ 7" } };
+    const entry = await env.LINE_GROUPS.get("asm:" + planKey, "json");
+    if (!entry) return { status: 404, body: { error: "ไม่พบตารางพ่นของจุดนี้" } };
+    entry.dates = entry.dates || {};
+    if (!date || date === addDays(entry.foundDate, round)) {
+      delete entry.dates[round];
+    } else {
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || date < entry.foundDate || date > addDays(entry.foundDate, 60)) {
+        return { status: 400, body: { error: "วันพ่นต้องอยู่ระหว่างวันพบเคสถึง 60 วันหลังจากนั้น" } };
+      }
+      entry.dates[round] = date;
+    }
+    if (!Object.keys(entry.dates).length) delete entry.dates;
+    await env.LINE_GROUPS.put("asm:" + planKey, JSON.stringify(entry));
+    return { status: 200, body: { ok: true, date: sprayDate(entry, round) } };
+  }
+
   if (path === "/asm/send") {
     const planKey = text(body.planKey, 80);
     const round = parseInt(body.round, 10);
@@ -215,7 +246,7 @@ export async function handleAsmApi(path, body, env) {
 
 // รอบถัดไปที่ยังไม่พ่น (ใช้ทำตัวอย่างข้อความ)
 function nextRound(e, today) {
-  for (const r of ROUNDS) if (!e.done[r] && addDays(e.foundDate, r) >= today) return r;
+  for (const r of ROUNDS) if (!e.done[r] && sprayDate(e, r) >= today) return r;
   return ROUNDS[ROUNDS.length - 1];
 }
 function nextDate(row) {
@@ -229,9 +260,10 @@ export async function runAsmCron(env) {
   const today = bangkokToday();
   const tomorrow = addDays(today, 1);
   for (const e of await listEntries(env)) {
-    if (addDays(e.foundDate, 8) < today) { await env.LINE_GROUPS.delete("asm:" + e.planKey); continue; }
+    const last = ROUNDS.map(function (r) { return sprayDate(e, r); }).sort().pop();
+    if (addDays(last, 1) < today) { await env.LINE_GROUPS.delete("asm:" + e.planKey); continue; } // พ้นรอบพ่นสุดท้ายแล้ว
     for (const r of ROUNDS) {
-      if (e.done[r] || addDays(e.foundDate, r) !== tomorrow || (e.sent && e.sent[sentKey(e, r)])) continue;
+      if (e.done[r] || sprayDate(e, r) !== tomorrow || (e.sent && e.sent[sentKey(e, r)])) continue;
       try {
         await sendRound(env, e, r, today);
       } catch (err) {
