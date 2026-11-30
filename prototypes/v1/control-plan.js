@@ -271,6 +271,40 @@
   // (รอบ 12) — the row no longer stores its own day/month/year; the
   // actual calendar date is derived from the row's area.caseFoundDate
   // (mock "วันพบเคส") plus the chosen dayOffset (0, 1, or 7 days).
+  /* ---------------------------------------------------------
+     วันพ่นที่ถูกเลื่อน (เผื่อเลื่อนกำหนด) — เก็บที่ Worker ที่เดียวร่วมกับคิวแจ้ง อสม. ในหน้า ASM Coordination
+     (asm-sync.js) ปกติใช้ค่าเดิม วันพบเคส + Day; เลื่อนได้เฉพาะ Day 1 / Day 7 ของเคสไข้เลือดออก
+     sprayDateOverrides[planKey] = { 1: "YYYY-MM-DD", 7: "YYYY-MM-DD" }
+     --------------------------------------------------------- */
+  var sprayDateOverrides = {};
+  var editingDateKey = null; // poolItem.key ของแถวที่เปิดตัวเลือกวันอยู่
+
+  function planKeyOf(poolItem) {
+    return poolItem.area.caseId + ":" + poolItem.loc.type;
+  }
+
+  function parseYMD(s) {
+    var p = String(s).split("-").map(Number);
+    return new Date(p[0], p[1] - 1, p[2]);
+  }
+
+  function canMoveSprayDate(poolItem, dayOffset) {
+    return (dayOffset === "1" || dayOffset === "7") && ASM_SPRAY_DISEASES.indexOf(poolItem.area.diseaseId) !== -1;
+  }
+
+  // วันพ่นจริงของแถว (Date, เที่ยงคืน) — ใช้แทน วันพบเคส + dayOffset ทุกจุด
+  function rowSprayDate(poolItem, dayOffset) {
+    var o = sprayDateOverrides[planKeyOf(poolItem)];
+    if (o && o[dayOffset]) return parseYMD(o[dayOffset]);
+    var base = poolItem.area.caseFoundDate;
+    return new Date(base.getFullYear(), base.getMonth(), base.getDate() + parseInt(dayOffset, 10));
+  }
+
+  function isSprayDateMoved(poolItem, dayOffset) {
+    var o = sprayDateOverrides[planKeyOf(poolItem)];
+    return !!(o && o[dayOffset]);
+  }
+
   function formatThaiDateFromOffset(caseFoundDate, dayOffset) {
     var offset = parseInt(dayOffset, 10);
     var d = new Date(caseFoundDate.getFullYear(), caseFoundDate.getMonth(), caseFoundDate.getDate() + offset);
@@ -310,8 +344,7 @@
   // minute) — same base+offset arithmetic as formatThaiDateFromOffset(),
   // kept separate since callers here need a Date object, not text.
   function scheduleDateOnly(entry, poolItem) {
-    var base = poolItem.area.caseFoundDate;
-    return new Date(base.getFullYear(), base.getMonth(), base.getDate() + parseInt(entry.dayOffset, 10));
+    return rowSprayDate(poolItem, entry.dayOffset);
   }
 
   // Current filter value as a Date (null when workplanDateFilterActive
@@ -470,14 +503,8 @@
   // Needs poolItem (not just entry) so it can read poolItem.area.caseFoundDate
   // — the Day 0 anchor that dayOffset is added to.
   function scheduleTimestamp(entry, poolItem) {
-    var base = poolItem.area.caseFoundDate;
-    return new Date(
-      base.getFullYear(),
-      base.getMonth(),
-      base.getDate() + parseInt(entry.dayOffset, 10),
-      parseInt(entry.hour, 10),
-      parseInt(entry.minute, 10)
-    ).getTime();
+    var d = rowSprayDate(poolItem, entry.dayOffset);
+    return new Date(d.getFullYear(), d.getMonth(), d.getDate(), parseInt(entry.hour, 10), parseInt(entry.minute, 10)).getTime();
   }
 
   // Two-level sort: group by assigned team (1->4) first, then by
@@ -528,7 +555,29 @@
     var dayOffsetOptionsHtml = DAY_OFFSET_OPTIONS.map(function (opt) {
       return '<option value="' + opt.value + '"' + (String(opt.value) === entry.dayOffset ? " selected" : "") + '>' + escapeHtml(opt.label) + '</option>';
     }).join("");
-    var dayOffsetDateText = formatThaiDateFromOffset(poolItem.area.caseFoundDate, entry.dayOffset);
+    var dayOffsetDateText = formatThaiDate(rowSprayDate(poolItem, entry.dayOffset)) +
+      (isSprayDateMoved(poolItem, entry.dayOffset) ? " (เลื่อนจากเดิม " + formatThaiDateFromOffset(poolItem.area.caseFoundDate, entry.dayOffset) + ")" : "");
+    var moveDateHtml = "";
+    if (canMoveSprayDate(poolItem, entry.dayOffset)) {
+      if (editingDateKey === poolItem.key) {
+        var base = poolItem.area.caseFoundDate, current = rowSprayDate(poolItem, entry.dayOffset);
+        var dateOpts = [];
+        for (var i = 0; i <= 30; i++) {
+          var d = new Date(base.getFullYear(), base.getMonth(), base.getDate() + i);
+          dateOpts.push('<option value="' + ymd(d) + '"' + (sameYMD(d, current) ? " selected" : "") + ">" + escapeHtml(formatThaiDate(d)) +
+            (i === parseInt(entry.dayOffset, 10) ? " (ค่าปกติ)" : "") + "</option>");
+        }
+        moveDateHtml = '<span class="cell-secondary">' +
+          '<select class="input-inline select-move-date" aria-label="วันพ่น Day ' + entry.dayOffset + " " + rowLabel + '">' + dateOpts.join("") + "</select> " +
+          '<button type="button" class="btn btn-primary btn-sm btn-move-date-save">บันทึก</button> ' +
+          '<button type="button" class="btn btn-outline btn-sm btn-move-date-cancel">ยกเลิก</button></span>';
+      } else {
+        moveDateHtml = '<span class="cell-secondary">' +
+          '<button type="button" class="btn btn-outline btn-sm btn-move-date">เลื่อนวัน</button>' +
+          (isSprayDateMoved(poolItem, entry.dayOffset) ? ' <button type="button" class="btn btn-outline btn-sm btn-move-date-reset">ใช้วันเดิม</button>' : "") +
+          "</span>";
+      }
+    }
 
     var hourOptionsHtml = HOUR_OPTIONS.map(function (h) {
       return '<option value="' + h + '"' + (h === entry.hour ? " selected" : "") + '>' + h + '</option>';
@@ -570,6 +619,7 @@
       "<td>" +
         "<select class=\"input-inline select-day-offset\" data-field=\"dayOffset\" aria-label=\"วันพ่น (Day 0/1/7) " + rowLabel + "\">" + dayOffsetOptionsHtml + "</select>" +
         "<span class=\"cell-secondary\">" + escapeHtml(dayOffsetDateText) + dueBadgeHtml + "</span>" +
+        moveDateHtml +
       "</td>" +
       "<td><span class=\"time-select-group\">" +
         "<select class=\"input-inline select-hm\" data-field=\"hour\" aria-label=\"ชั่วโมงเริ่มปฏิบัติงาน (24 ชม.) " + rowLabel + "\">" + hourOptionsHtml + "</select>" +
@@ -1078,7 +1128,7 @@
           var poolItem = row.poolItem;
           var entry = row.entry;
           var areaText = poolItem.area.patientName + " — " + locDescriptor(poolItem.loc) + " (" + poolItem.households + " หลังคาเรือน, รัศมี " + poolItem.radius + " ม.)";
-          var whenText = "ปฏิบัติงาน Day " + entry.dayOffset + " (" + formatThaiDateFromOffset(poolItem.area.caseFoundDate, entry.dayOffset) + ") เวลา " + entry.hour + ":" + entry.minute + " น.";
+          var whenText = "ปฏิบัติงาน Day " + entry.dayOffset + " (" + formatThaiDate(rowSprayDate(poolItem, entry.dayOffset)) + ") เวลา " + entry.hour + ":" + entry.minute + " น.";
           return (i + 1) + ". ทีมพ่น " + entry.assignedTeamId + " — รับผิดชอบ " + areaText + " — " + whenText;
         })
       : ["(ไม่มีรายการที่ต้องปฏิบัติงาน — ทุกรายการพ่นควบคุมโรคครบ Day 0/1/7 แล้ว)"];
@@ -1212,6 +1262,23 @@
       }
     });
 
+    // เลื่อนวันพ่น Day 1/7 (เก็บที่ Worker ร่วมกับคิวแจ้ง อสม.)
+    els.workplanScheduleBody.addEventListener("click", function (e) {
+      var btn = e.target.closest(".btn-move-date, .btn-move-date-cancel, .btn-move-date-save, .btn-move-date-reset");
+      if (!btn) return;
+      var tr = btn.closest("tr[data-key]");
+      var key = tr.getAttribute("data-key");
+      if (btn.classList.contains("btn-move-date")) { editingDateKey = key; renderWorkplanSchedule(); return; }
+      if (btn.classList.contains("btn-move-date-cancel")) { editingDateKey = null; renderWorkplanSchedule(); return; }
+      var poolItem = getSelectedPool().filter(function (p) { return p.key === key; })[0];
+      var entry = workplanEntryByKey[key];
+      if (!poolItem || !entry) return;
+      var date = btn.classList.contains("btn-move-date-save") ? tr.querySelector(".select-move-date").value : "";
+      btn.disabled = true;
+      setPlanSaveStatus("กำลังบันทึกวันพ่น...", false);
+      document.dispatchEvent(new CustomEvent("aidsrp:asm-reschedule", { detail: { planKey: planKeyOf(poolItem), round: parseInt(entry.dayOffset, 10), date: date } }));
+    });
+
     els.workplanScheduleBody.addEventListener("change", function (e) {
       var input = e.target.closest("[data-field]");
       if (!input) return;
@@ -1323,6 +1390,7 @@
     });
 
     activeLocTypesByAreaId = {}; radiusByKey = {}; fuelTypeByKey = {}; workplanEntryByKey = {}; sprayDoneByKey = {};
+    sprayDateOverrides = {}; editingDateKey = null;
     AREAS.forEach(function (area) {
       var active = [];
       area.locations.forEach(function (loc) {
@@ -1345,7 +1413,7 @@
     loadInfo = { loading: false, error: detail.error, windowDays: detail.windowDays };
     renderAreaList();
     renderWorkplanSchedule();
-    syncAsmSchedule(AREAS);
+    syncAsmSchedule(AREAS, true);
   }
 
   /* ---------------------------------------------------------
@@ -1367,7 +1435,7 @@
     return m ? m.community : "";
   }
 
-  function syncAsmSchedule(areas) {
+  function syncAsmSchedule(areas, fetchDates) {
     var entries = [], remove = [];
     var today = startOfDay(new Date());
     areas.forEach(function (area) {
@@ -1400,6 +1468,9 @@
     });
     if (entries.length || remove.length) {
       document.dispatchEvent(new CustomEvent("aidsrp:asm-schedule", { detail: { entries: entries, remove: remove } }));
+    }
+    if (fetchDates && entries.length) {
+      document.dispatchEvent(new CustomEvent("aidsrp:asm-dates-request", { detail: { planKeys: entries.map(function (x) { return x.planKey; }) } }));
     }
   }
 
@@ -1446,6 +1517,25 @@
     var d = e.detail || {};
     if (String(d.requestId || "").indexOf("plan:") !== 0) return;
     setPlanSaveStatus(d.ok ? "บันทึกแผนลงชีตแล้ว " + formatThaiDateTime(new Date()) : "บันทึกแผนลงชีตไม่สำเร็จ: " + (d.error || ""), !d.ok);
+  });
+  document.addEventListener("aidsrp:asm-dates", function (e) {
+    var d = e.detail || {};
+    if (!d.ok) return;
+    sprayDateOverrides = d.dates || {};
+    renderWorkplanSchedule();
+  });
+  document.addEventListener("aidsrp:asm-rescheduled", function (e) {
+    var d = e.detail || {};
+    if (!d.ok) {
+      setPlanSaveStatus("บันทึกวันพ่นไม่สำเร็จ: " + (d.error || ""), true);
+      renderWorkplanSchedule();
+      return;
+    }
+    if (d.dates && Object.keys(d.dates).length) sprayDateOverrides[d.planKey] = d.dates;
+    else delete sprayDateOverrides[d.planKey];
+    editingDateKey = null;
+    renderWorkplanSchedule();
+    setPlanSaveStatus("บันทึกวันพ่น Day " + d.round + " แล้ว — คิวแจ้ง อสม. ใช้วันเดียวกัน", false);
   });
   document.addEventListener("aidsrp:asm-synced", function (e) {
     var d = e.detail || {};

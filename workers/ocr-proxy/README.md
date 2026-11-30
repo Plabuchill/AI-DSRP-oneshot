@@ -61,6 +61,8 @@ Worker ตัวเดียวกันมี endpoint ของ LINE ด้ว
 | `/asm/schedule` | หน้า Control Plan (ล็อกอิน Firebase) | เก็บตารางพ่น (ครั้งที่ 2 = Day 1, ครั้งที่ 3 = Day 7) ของแต่ละจุด (เฉพาะเคสไข้เลือดออก) ลง KV `asm:<planKey>` |
 | `/asm/queue` | หน้า ASM Coordination | คิวแจ้งเตือน + สถานะต่อรอบ + ตัวอย่างข้อความ |
 | `/asm/send` | หน้า ASM Coordination | ปุ่ม "ส่งตอนนี้"/"ส่งซ้ำ" |
+| `/asm/reschedule` | หน้า ASM Coordination / Control Plan | เลื่อนวันพ่น Day 1/7 (หรือคืนค่าเดิม) — เก็บใน `asm:<planKey>`.dates ที่เดียว |
+| `/asm/dates` | หน้า Control Plan | วันพ่นที่ถูกเลื่อน ให้ตารางพ่นแสดงตรงกับคิว อสม. |
 | Cron `0 9 * * *` | Cloudflare | ทุกวัน 16:00 น. (ไทย) แจ้งรอบ Day 1/7 ที่พ่นพรุ่งนี้ที่ยังไม่พ่น/ยังไม่แจ้ง และลบตารางที่พ้น Day 7 |
 
 ผูกกลุ่ม อสม.: เชิญ LINE OA เข้ากลุ่มของชุมชน แล้วพิมพ์ `ผูกชุมชน <ชื่อชุมชน>` (ต้องตรงกับรายชื่อ 63 ชุมชนใน `src/communities.js`)

@@ -1,17 +1,50 @@
-// ส่งตารางพ่นจากหน้า Control Plan ไปเก็บที่ Worker เพื่อแจ้ง อสม. ล่วงหน้า (FEAT-ASM-04, workers/ocr-proxy/src/asm.js)
-// control-plan.js (classic script) ส่ง "aidsrp:asm-schedule" { entries, remove } แล้วรับผลทาง "aidsrp:asm-synced" { ok, error }
+// หน้า Control Plan <-> Worker สำหรับแจ้ง อสม. (FEAT-ASM-04, workers/ocr-proxy/src/asm.js)
+// control-plan.js (classic script) คุยผ่าน CustomEvent:
+//   "aidsrp:asm-schedule" { entries, remove }        -> ส่งตารางพ่น        -> "aidsrp:asm-synced" { ok, error }
+//   "aidsrp:asm-dates-request" { planKeys }          -> ขอวันพ่นที่ถูกเลื่อน -> "aidsrp:asm-dates" { ok, dates, error }
+//   "aidsrp:asm-reschedule" { planKey, round, date } -> เลื่อน/คืนวันพ่น   -> "aidsrp:asm-rescheduled" { ok, planKey, dates, error }
+// วันพ่นที่เลื่อนเก็บที่ Worker ที่เดียว — หน้า ASM Coordination แก้ได้เหมือนกัน
 // ส่งแค่ชุมชน/วันพบเคส/รอบพ่น/เวลา/รัศมี/จุดศูนย์กลาง — ไม่มีชื่อผู้ป่วย/โรค/ที่อยู่
 
 import { callWorker } from "./worker-client.js";
 
-document.addEventListener("aidsrp:asm-schedule", async function (e) {
+function emit(name, detail) {
+  document.dispatchEvent(new CustomEvent(name, { detail: detail }));
+}
+
+// ส่งตารางก่อน แล้วค่อยขอ/แก้วันพ่น (จุดต้องมีใน Worker ก่อนถึงจะเลื่อนวันได้)
+let scheduleDone = Promise.resolve();
+
+document.addEventListener("aidsrp:asm-schedule", function (e) {
   const d = e.detail || {};
-  let result;
+  scheduleDone = (async function () {
+    try {
+      const r = await callWorker("/asm/schedule", { entries: d.entries || [], remove: d.remove || [] });
+      emit("aidsrp:asm-synced", { ok: true, saved: r.saved, removed: r.removed });
+    } catch (err) {
+      emit("aidsrp:asm-synced", { ok: false, error: err.message });
+    }
+  })();
+});
+
+document.addEventListener("aidsrp:asm-dates-request", async function (e) {
+  const d = e.detail || {};
+  await scheduleDone;
   try {
-    const r = await callWorker("/asm/schedule", { entries: d.entries || [], remove: d.remove || [] });
-    result = { ok: true, saved: r.saved, removed: r.removed };
+    const r = await callWorker("/asm/dates", { planKeys: d.planKeys || [] });
+    emit("aidsrp:asm-dates", { ok: true, dates: r.dates || {} });
   } catch (err) {
-    result = { ok: false, error: err.message };
+    emit("aidsrp:asm-dates", { ok: false, error: err.message });
   }
-  document.dispatchEvent(new CustomEvent("aidsrp:asm-synced", { detail: result }));
+});
+
+document.addEventListener("aidsrp:asm-reschedule", async function (e) {
+  const d = e.detail || {};
+  await scheduleDone;
+  try {
+    const r = await callWorker("/asm/reschedule", { planKey: d.planKey, round: d.round, date: d.date || "" });
+    emit("aidsrp:asm-rescheduled", { ok: true, planKey: d.planKey, round: d.round, date: r.date, dates: r.dates || {} });
+  } catch (err) {
+    emit("aidsrp:asm-rescheduled", { ok: false, planKey: d.planKey, round: d.round, error: err.message });
+  }
 });

@@ -205,7 +205,18 @@ export async function handleAsmApi(path, body, env) {
     return { status: 200, body: { ok: true, community: community } };
   }
 
-  // เลื่อนวันพ่นของรอบ (date = "YYYY-MM-DD") หรือคืนค่าปกติ (date = "")
+  // วันพ่นที่ถูกเลื่อนของจุดที่ขอ (หน้า Control Plan ใช้แสดงให้ตรงกับคิว อสม.) — { planKey: { 1: "YYYY-MM-DD", 7: ... } }
+  if (path === "/asm/dates") {
+    const dates = {};
+    for (const key of (Array.isArray(body.planKeys) ? body.planKeys : []).slice(0, 300)) {
+      const k = text(key, 80);
+      const e = k ? await env.LINE_GROUPS.get("asm:" + k, "json") : null;
+      if (e && e.dates) dates[k] = e.dates;
+    }
+    return { status: 200, body: { ok: true, dates: dates } };
+  }
+
+  // เลื่อนวันพ่นของรอบ (date = "YYYY-MM-DD") หรือคืนค่าปกติ (date = "") — เรียกได้ทั้งจากหน้า ASM Coordination และ Control Plan
   if (path === "/asm/reschedule") {
     const planKey = text(body.planKey, 80);
     const round = parseInt(body.round, 10);
@@ -224,7 +235,7 @@ export async function handleAsmApi(path, body, env) {
     }
     if (!Object.keys(entry.dates).length) delete entry.dates;
     await env.LINE_GROUPS.put("asm:" + planKey, JSON.stringify(entry));
-    return { status: 200, body: { ok: true, date: sprayDate(entry, round) } };
+    return { status: 200, body: { ok: true, date: sprayDate(entry, round), dates: entry.dates || {} } };
   }
 
   if (path === "/asm/send") {
