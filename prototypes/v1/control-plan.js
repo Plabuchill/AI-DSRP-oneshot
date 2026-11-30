@@ -1268,12 +1268,12 @@
     var w = window.open("", "_blank");
     if (!w) { els.workplanStatus.textContent = "เบราว์เซอร์บล็อกหน้าต่างพิมพ์ — อนุญาตป๊อปอัปสำหรับเว็บนี้แล้วลองอีกครั้ง"; return; }
     var css =
-      "@page{size:A4 landscape;margin:12mm}body{font-family:'Sarabun','TH Sarabun New',Tahoma,sans-serif;color:#000;margin:0}" +
+      "@page{size:A4 portrait;margin:10mm}body{font-family:'Sarabun','TH Sarabun New',Tahoma,sans-serif;color:#000;margin:0}" +
       ".wp-sheet{page-break-after:always}.wp-sheet:last-child{page-break-after:auto}" +
-      ".wp-title{text-align:center;font-size:20pt;font-weight:700;border:1px solid #000;padding:6px;margin-bottom:6px}" +
-      ".wp-head-row{display:flex;align-items:baseline;margin-bottom:6px}.wp-team{color:#c00;font-weight:700;font-size:13pt;flex:1}" +
-      ".wp-date{font-size:17pt;font-weight:700;flex:2;text-align:center;padding-right:16%}" +
-      ".wp-table{width:100%;border-collapse:collapse;font-size:12pt}.wp-table th,.wp-table td{border:1px solid #000;padding:4px 6px;vertical-align:middle}" +
+      ".wp-title{text-align:center;font-size:16pt;font-weight:700;border:1px solid #000;padding:6px;margin-bottom:6px}" +
+      ".wp-head-row{display:flex;align-items:baseline;margin-bottom:6px}.wp-team{color:#c00;font-weight:700;font-size:11pt;flex:1}" +
+      ".wp-date{font-size:14pt;font-weight:700;flex:2;text-align:center;padding-right:10%}" +
+      ".wp-table{width:100%;border-collapse:collapse;font-size:10pt}.wp-table th,.wp-table td{border:1px solid #000;padding:3px 4px;vertical-align:middle}" +
       ".wp-table th{background:#dde8f6}.wp-c{text-align:center}.wp-sub{margin-top:4px}" +
       ".wp-box{display:inline-block;width:16px;height:16px;border:1.5px solid #000;line-height:16px;font-weight:700}" +
       ".wp-note{color:#c00;margin-top:6px;font-size:11pt}";
