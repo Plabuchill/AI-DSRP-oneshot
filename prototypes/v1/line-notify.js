@@ -27,7 +27,9 @@ document.addEventListener("case-intake:line-notify", async function (e) {
   const d = e.detail || {};
   let result;
   try {
-    await callLine("/line/notify", {
+    // แจ้ง อสม. ครั้งที่ 1 "รับแจ้งเคสใหม่" (Worker src/asm.js — ส่งแค่ชุมชน + รหัสโรค)
+    if (d.kind === "asm") await callLine("/asm/newcase", { caseId: d.caseId, community: d.community, diseaseId: d.diseaseId });
+    else await callLine("/line/notify", {
       teamId: d.teamId, caseId: d.caseId, disease: d.disease, area: d.area,
       onsetDate: d.onsetDate, coords: d.coords, update: !!d.update
     });

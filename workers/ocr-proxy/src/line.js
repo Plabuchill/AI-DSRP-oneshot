@@ -77,7 +77,7 @@ export async function handleLineWebhook(request, env) {
       if (ev.type === "join" && groupId) {
         await reply(env, ev.replyToken, "สวัสดีครับ AI-DSRP พร้อมแจ้งเตือน\n" +
           "• กลุ่มทีมสอบสวนโรค: พิมพ์ \"ผูกทีม 1\" ถึง \"ผูกทีม " + TEAM_COUNT + "\"\n" +
-          "• กลุ่ม อสม. ของชุมชน: พิมพ์ \"ผูกชุมชน <ชื่อชุมชน>\" เช่น \"ผูกชุมชน ดอยทอง\" เพื่อรับแจ้งกำหนดพ่นสารเคมีล่วงหน้า");
+          "• กลุ่ม อสม. ของชุมชน: พิมพ์ \"ผูกชุมชน <ชื่อชุมชน>\" เช่น \"ผูกชุมชน ดอยทอง\" เพื่อรับแจ้งเคสไข้เลือดออกใหม่และกำหนดพ่นสารเคมี");
         continue;
       }
       if (ev.type !== "message" || !ev.message || ev.message.type !== "text") continue;
@@ -140,7 +140,7 @@ async function handleCommunityCommand(env, ev, groupId, c) {
   if (previousGroup && previousGroup !== groupId) await env.LINE_GROUPS.delete("cgroup:" + previousGroup);
   await env.LINE_GROUPS.put("community:" + name, groupId);
   await env.LINE_GROUPS.put("cgroup:" + groupId, name);
-  await reply(env, ev.replyToken, "ผูกกลุ่มนี้กับชุมชน" + name + " แล้ว — จะแจ้งกำหนดพ่นสารเคมีกำจัดยุงลายในชุมชนล่วงหน้า 1 วัน" +
+  await reply(env, ev.replyToken, "ผูกกลุ่มนี้กับชุมชน" + name + " แล้ว — จะแจ้งเมื่อมีเคสไข้เลือดออกใหม่ในชุมชน และแจ้งกำหนดพ่นสารเคมี Day 1 / Day 7 ล่วงหน้า 1 วัน" +
     (previousGroup && previousGroup !== groupId ? "\n(กลุ่มที่เคยผูกกับชุมชนนี้ก่อนหน้าจะไม่ได้รับแจ้งอีก)" : ""));
 }
 

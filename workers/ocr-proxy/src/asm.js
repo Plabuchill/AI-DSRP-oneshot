@@ -1,16 +1,21 @@
-// แจ้ง อสม. ล่วงหน้าก่อนพ่นสารเคมีกำจัดยุงลาย (FEAT-ASM-04) — ส่งเข้ากลุ่ม LINE ของ อสม. แต่ละชุมชน
+// แจ้ง อสม. (FEAT-ASM-04) — ส่งเข้ากลุ่ม LINE ของ อสม. แต่ละชุมชน 3 ครั้งต่อเคสไข้เลือดออก:
+//   ครั้งที่ 1 รับแจ้งเคสใหม่ (/asm/newcase — หน้า Case Intake เรียกตอนกดยืนยันเคสครั้งแรก)
+//   ครั้งที่ 2 พ่นยา Day 1 และครั้งที่ 3 พ่นยา Day 7 (ก่อนวันพ่น 1 วัน 17:00 น.)
 //
-// หน้า Control Plan ส่งตารางพ่นของแต่ละจุดมาเก็บ (/asm/schedule) — Day 0 = วันพบเคส, รอบพ่น Day 0 / 1 / 7
-// Cron ทุกวัน 17:00 น. (เวลาไทย) ส่งแจ้งรอบที่จะพ่น "พรุ่งนี้" ที่ยังไม่พ่นและยังไม่เคยแจ้ง
+// หน้า Control Plan ส่งตารางพ่นของแต่ละจุดมาเก็บ (/asm/schedule) — Day 0 = วันพบเคส
+// Cron ทุกวัน 17:00 น. (เวลาไทย) ส่งแจ้งรอบ Day 1/7 ที่จะพ่น "พรุ่งนี้" ที่ยังไม่พ่นและยังไม่เคยแจ้ง
 // หน้า ASM Coordination ดูคิว (/asm/queue) และกดส่งเอง (/asm/send) ได้
 //
-// ข้อความไม่มีชื่อผู้ป่วย/โรค/Case ID — มีแค่ชุมชน รอบพ่น วันเวลา รัศมี และจุดศูนย์กลาง (ทศนิยม 4 ตำแหน่ง ~10 ม.)
-// KV (LINE_GROUPS): asm:<planKey> -> ตารางพ่นของจุดนั้น (JSON) และ community:<ชื่อ> -> groupId ของกลุ่ม อสม.
+// ข้อความไม่มีชื่อผู้ป่วย/Case ID — ครั้งที่ 1 บอกชื่อโรค (ไข้เลือดออก) + ชุมชน, ครั้งที่ 2-3 บอกชุมชน รอบพ่น วันเวลา รัศมี
+// และจุดศูนย์กลาง (ทศนิยม 4 ตำแหน่ง ~10 ม.)
+// KV (LINE_GROUPS): asm:<planKey> -> ตารางพ่นของจุดนั้น (JSON), asmnew:<caseId> -> เวลาที่แจ้งเคสใหม่,
+//                   community:<ชื่อ> -> groupId ของกลุ่ม อสม.
 
 import { lineApi } from "./line.js";
 import { findCommunity } from "./communities.js";
 
-export const ROUNDS = [0, 1, 7];
+export const ROUNDS = [1, 7]; // รอบพ่นที่แจ้งล่วงหน้า (Day 0 = วันพบเคส แจ้งไปแล้วตอนรับแจ้งเคสใหม่)
+const SPRAY_DISEASES = ["26", "27", "66"]; // ไข้เลือดออก (DHF / DSS / DF)
 const DAY_MS = 86400000;
 const TH_MONTHS = ["ม.ค.", "ก.พ.", "มี.ค.", "เม.ย.", "พ.ค.", "มิ.ย.", "ก.ค.", "ส.ค.", "ก.ย.", "ต.ค.", "พ.ย.", "ธ.ค."];
 const TH_DAYS = ["อา.", "จ.", "อ.", "พ.", "พฤ.", "ศ.", "ส."];
@@ -47,7 +52,7 @@ function cleanEntry(e) {
     community: findCommunity(e.community) || "",
     place: text(e.place, 40), // "บ้าน" / "ที่ทำงาน/เรียน" (ไม่ใช่ที่อยู่)
     foundDate: foundDate,
-    dayOffset: ROUNDS.indexOf(parseInt(e.dayOffset, 10)) !== -1 ? String(parseInt(e.dayOffset, 10)) : "",
+    dayOffset: [0, 1, 7].indexOf(parseInt(e.dayOffset, 10)) !== -1 ? String(parseInt(e.dayOffset, 10)) : "",
     time: /^\d{2}:\d{2}$/.test(String(e.time || "")) ? e.time : "",
     radius: radius > 0 && radius <= 2000 ? radius : 100,
     lat: hasCoords ? Math.round(lat * 1e4) / 1e4 : null,
@@ -57,7 +62,21 @@ function cleanEntry(e) {
 }
 
 function roundLabel(r) {
-  return "Day " + r + " (รอบที่ " + (ROUNDS.indexOf(r) + 1) + " จาก " + ROUNDS.length + ")";
+  return "พ่นยา Day " + r + " (แจ้ง อสม. ครั้งที่ " + (ROUNDS.indexOf(r) + 2) + " จาก 3)";
+}
+
+// ครั้งที่ 1 — รับแจ้งเคสใหม่
+export function buildNewCaseMessage(community, today) {
+  return [
+    "🦟 แจ้งเคสใหม่ (แจ้ง อสม. ครั้งที่ 1 จาก 3)",
+    "พบผู้ป่วยไข้เลือดออก 1 ราย ในชุมชน" + community,
+    "วันที่รับแจ้ง: " + thaiDate(today),
+    "ฝาก อสม. ดำเนินการ",
+    "• สำรวจและทำลายแหล่งเพาะพันธุ์ลูกน้ำยุงลายในบ้านและรอบบ้านในรัศมี 100 ม.",
+    "• แนะนำประชาชนป้องกันยุงกัด หากมีไข้สูงให้รีบพบแพทย์",
+    "• ทีมควบคุมโรคจะแจ้งกำหนดพ่นสารเคมี Day 1 และ Day 7 ล่วงหน้าอีกครั้ง",
+    "— ทีมควบคุมโรค (ข้อความอัตโนมัติจาก AI-DSRP)"
+  ].join("\n");
 }
 
 export function buildAsmMessage(entry, round, today) {
@@ -150,7 +169,9 @@ export async function handleAsmApi(path, body, env) {
     const rows = [];
     for (const e of entries) {
       if (e.community && !(e.community in boundCache)) boundCache[e.community] = !!(await env.LINE_GROUPS.get("community:" + e.community));
+      const caseId = e.planKey.split(":")[0];
       rows.push({
+        newCaseSentAt: (await env.LINE_GROUPS.get("asmnew:" + caseId)) || "",
         planKey: e.planKey, community: e.community, place: e.place, foundDate: e.foundDate,
         time: e.time, dayOffset: e.dayOffset, radius: e.radius,
         bound: !!boundCache[e.community],
@@ -162,10 +183,23 @@ export async function handleAsmApi(path, body, env) {
     return { status: 200, body: { ok: true, today: today, rows: rows } };
   }
 
+  if (path === "/asm/newcase") {
+    const caseId = text(body.caseId, 40);
+    const community = findCommunity(body.community);
+    if (!caseId) return { status: 400, body: { error: "ไม่มี Case ID" } };
+    if (SPRAY_DISEASES.indexOf(String(body.diseaseId || "")) === -1) return { status: 400, body: { error: "แจ้ง อสม. เฉพาะเคสไข้เลือดออก (รหัส 26/27/66)" } };
+    if (!community) return { status: 400, body: { error: "ไม่ทราบชุมชนของเคส (กรอกช่อง \"ชุมชน (ที่อยู่)\" ในทะเบียน)" } };
+    const groupId = await env.LINE_GROUPS.get("community:" + community);
+    if (!groupId) return { status: 409, body: { error: "ชุมชน" + community + " ยังไม่ได้ผูกกลุ่ม LINE ของ อสม. (พิมพ์ \"ผูกชุมชน " + community + "\" ในกลุ่ม)" } };
+    await lineApi(env, "push", { to: groupId, messages: [{ type: "text", text: buildNewCaseMessage(community, today) }] });
+    await env.LINE_GROUPS.put("asmnew:" + caseId, new Date().toISOString(), { expirationTtl: 60 * 86400 });
+    return { status: 200, body: { ok: true, community: community } };
+  }
+
   if (path === "/asm/send") {
     const planKey = text(body.planKey, 80);
     const round = parseInt(body.round, 10);
-    if (ROUNDS.indexOf(round) === -1) return { status: 400, body: { error: "รอบพ่นต้องเป็น Day 0, 1 หรือ 7" } };
+    if (ROUNDS.indexOf(round) === -1) return { status: 400, body: { error: "รอบพ่นต้องเป็น Day 1 หรือ 7" } };
     const entry = await env.LINE_GROUPS.get("asm:" + planKey, "json");
     if (!entry) return { status: 404, body: { error: "ไม่พบตารางพ่นของจุดนี้ (เปิดหน้า Control Plan เพื่อส่งตารางล่าสุดก่อน)" } };
     try {

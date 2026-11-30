@@ -133,7 +133,7 @@
         </h2>
         <button type="button" class="btn btn-outline btn-sm" id="btn-asm-queue-refresh">โหลดใหม่</button>
       </div>
-      <p class="body-secondary">ตารางพ่นมาจากหน้า Control Plan (เคสไข้เลือดออก, Day 0 = วันพบเคส) — ระบบส่งเข้ากลุ่ม LINE ของ อสม. แต่ละชุมชนอัตโนมัติทุกวัน 17:00 น. ก่อนวันพ่น 1 วัน
+      <p class="body-secondary">ตารางพ่นมาจากหน้า Control Plan (เคสไข้เลือดออก, Day 0 = วันพบเคส) — แจ้งกลุ่ม LINE ของ อสม. แต่ละชุมชน 3 ครั้ง: ครั้งที่ 1 ตอนยืนยันเคสใหม่, ครั้งที่ 2-3 ก่อนพ่นยา Day 1 / Day 7 หนึ่งวัน (ส่งอัตโนมัติ 17:00 น.)
         ผูกกลุ่มโดยเชิญบัญชี LINE OA เข้ากลุ่ม อสม. แล้วพิมพ์ <strong>ผูกชุมชน &lt;ชื่อชุมชน&gt;</strong> · ข้อความไม่มีชื่อผู้ป่วย/โรค</p>
       <p class="body-secondary" id="asm-queue-status" aria-live="polite">--</p>
 
@@ -143,9 +143,9 @@
             <tr>
               <th>ชุมชน / จุดพ่น</th>
               <th>Day 0 (วันพบเคส)</th>
-              <th>รอบ Day 0</th>
-              <th>รอบ Day 1</th>
-              <th>รอบ Day 7</th>
+              <th>ครั้งที่ 1 แจ้งเคสใหม่</th>
+              <th>ครั้งที่ 2 พ่นยา Day 1</th>
+              <th>ครั้งที่ 3 พ่นยา Day 7</th>
               <th>ข้อความ</th>
             </tr>
           </thead>

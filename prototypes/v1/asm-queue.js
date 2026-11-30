@@ -1,5 +1,6 @@
-// คิวแจ้ง อสม. ล่วงหน้าก่อนพ่น (FEAT-ASM-04) — ข้อมูลจริงจาก Worker (/asm/queue) แทนตารางจำลองเดิม
-// Worker ส่งอัตโนมัติทุกวัน 17:00 น. สำหรับรอบที่พ่นพรุ่งนี้ ปุ่ม "ส่งตอนนี้" ใช้กับรอบที่พ่นวันนี้/ส่งซ้ำ
+// คิวแจ้ง อสม. (FEAT-ASM-04) — ข้อมูลจริงจาก Worker (/asm/queue) แทนตารางจำลองเดิม — 3 ครั้งต่อเคสไข้เลือดออก:
+// ครั้งที่ 1 รับแจ้งเคสใหม่ (ส่งจากหน้า Case Intake ตอนกดยืนยัน), ครั้งที่ 2-3 พ่นยา Day 1 / Day 7
+// (Worker ส่งอัตโนมัติทุกวัน 17:00 น. ก่อนวันพ่น 1 วัน) ปุ่ม "ส่งตอนนี้" ใช้กับรอบที่พ่นวันนี้/ส่งซ้ำ
 
 import { callWorker } from "./worker-client.js";
 
@@ -48,6 +49,14 @@ function roundCell(row, r) {
     "</div></td>";
 }
 
+function newCaseCell(row) {
+  const sent = !!row.newCaseSentAt;
+  return '<td><div class="geo-cell">' +
+    '<span class="cell-secondary">ส่งตอนกดยืนยันเคสใน Case Intake</span>' +
+    '<span class="badge ' + (sent ? "badge-success" : "badge-neutral") + '">' + (sent ? "แจ้งแล้ว" : "ยังไม่ได้แจ้ง") + "</span>" +
+    "</div></td>";
+}
+
 function render() {
   if (!rows.length) {
     els.body.innerHTML = '<tr><td colspan="6" class="body-secondary">ยังไม่มีจุดพ่นในคิว — เปิดหน้า Control Plan เพื่อส่งตารางพ่นของเคสไข้เลือดออกเข้ามา</td></tr>';
@@ -62,7 +71,7 @@ function render() {
       : '<span class="cell-primary">ไม่ทราบชุมชน</span><span class="cell-secondary upload-ocr-status-error">กรอกช่อง "ชุมชน (ที่อยู่)" ของเคสในทะเบียน</span>';
     let html = "<tr><td>" + area + "</td>" +
       "<td>" + esc(thaiDate(row.foundDate)) + "</td>" +
-      roundCell(row, r[0]) + roundCell(row, r[1]) + roundCell(row, r[7]) +
+      newCaseCell(row) + roundCell(row, r[1]) + roundCell(row, r[7]) +
       '<td><button type="button" class="btn btn-outline btn-sm btn-asm-preview" data-plan="' + esc(row.planKey) + '">' +
       (expanded[row.planKey] ? "ซ่อนข้อความ" : "ดูข้อความ") + "</button></td></tr>";
     if (expanded[row.planKey]) {

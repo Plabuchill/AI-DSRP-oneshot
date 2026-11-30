@@ -695,14 +695,14 @@
      --------------------------------------------------------- */
   function renderNotificationLog() {
     var sentCount = NOTIFICATIONS.filter(function (n) { return n.status === "sent"; }).length;
-    els.notifPanelSubtitle.textContent = "ส่งเข้ากลุ่ม LINE ของทีมแล้ว " + sentCount + " ครั้ง" +
+    els.notifPanelSubtitle.textContent = "ส่งเข้ากลุ่ม LINE (ทีม SRRT / อสม.) แล้ว " + sentCount + " ครั้ง" +
       (NOTIFICATIONS.length > sentCount ? " · ไม่สำเร็จ/กำลังส่ง " + (NOTIFICATIONS.length - sentCount) + " ครั้ง" : "");
     els.notificationLog.innerHTML = "";
 
     if (NOTIFICATIONS.length === 0) {
       var empty = document.createElement("div");
       empty.className = "empty-state";
-      empty.textContent = "ยังไม่มีการแจ้งเตือนทีมสอบสวนโรค";
+      empty.textContent = "ยังไม่มีการแจ้งเตือนทีมสอบสวนโรค/อสม.";
       els.notificationLog.appendChild(empty);
       return;
     }
@@ -815,7 +815,24 @@
       onsetDate: record.onsetDate, coords: record.homeCoords,
       update: !!c._notifiedOnce, status: "sending", timestampLabel: formatThaiDateTime(now)
     };
+    var firstConfirm = !c._notifiedOnce;
     c._notifiedOnce = true;
+    NOTIFICATIONS.unshift(n);
+    sendLine(n);
+    if (firstConfirm) notifyAsmNewCase(c, record, now);
+  }
+
+  // แจ้ง อสม. ครั้งที่ 1 จาก 3 "รับแจ้งเคสใหม่" เข้ากลุ่ม LINE ของ อสม. ชุมชนนั้น (FEAT-ASM-04) — เฉพาะเคสไข้เลือดออก
+  // ครั้งที่ 2-3 (พ่นยา Day 1 / Day 7) Worker ส่งเองจากตารางพ่นในหน้า Control Plan
+  var ASM_DISEASES = ["26", "27", "66"];
+  function notifyAsmNewCase(c, record, now) {
+    if (ASM_DISEASES.indexOf(String(record.diseaseId || "")) === -1) return;
+    var m = TEAM_ROUTING.match({ community: c.extra && c.extra.homeCommunity, address: c.address });
+    var n = {
+      kind: "asm", notifyId: nextNotifyId++, caseId: c.caseId, diseaseId: String(record.diseaseId),
+      community: m ? m.community : "", teamName: "อสม. ชุมชน" + (m ? m.community : " (ไม่ทราบชุมชน)"),
+      area: "แจ้งเคสใหม่ (ครั้งที่ 1 จาก 3)", status: "sending", timestampLabel: formatThaiDateTime(now)
+    };
     NOTIFICATIONS.unshift(n);
     sendLine(n);
   }
@@ -823,7 +840,9 @@
   function sendLine(n) {
     n.status = "sending";
     n.error = "";
-    document.dispatchEvent(new CustomEvent("case-intake:line-notify", { detail: {
+    document.dispatchEvent(new CustomEvent("case-intake:line-notify", { detail: n.kind === "asm" ? {
+      kind: "asm", notifyId: n.notifyId, caseId: n.caseId, community: n.community, diseaseId: n.diseaseId
+    } : {
       notifyId: n.notifyId, teamId: n.teamId, caseId: n.caseId, disease: n.disease, area: n.area,
       onsetDate: n.onsetDate, coords: n.coords, update: n.update
     } }));
