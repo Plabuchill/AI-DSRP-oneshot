@@ -57,8 +57,8 @@ Worker ตัวเดียวกันมี endpoint ของ LINE ด้ว
 
 | Path | ผู้เรียก | หน้าที่ |
 |---|---|---|
-| `/asm/newcase` | หน้า Case Intake (ล็อกอิน Firebase) | ครั้งที่ 1 — แจ้งเคสไข้เลือดออกใหม่เข้ากลุ่ม อสม. ของชุมชน (ตอนกดยืนยันเคสครั้งแรก) |
-| `/asm/schedule` | หน้า Control Plan (ล็อกอิน Firebase) | เก็บตารางพ่น (ครั้งที่ 2 = Day 1, ครั้งที่ 3 = Day 7) ของแต่ละจุด (เฉพาะเคสไข้เลือดออก) ลง KV `asm:<planKey>` |
+| `/asm/newcase` | หน้า Case Intake (ล็อกอิน Firebase) | แจ้งเคสไข้เลือดออกใหม่ (ไม่นับครั้ง)เข้ากลุ่ม อสม. ของชุมชน (ตอนกดยืนยันเคสครั้งแรก) |
+| `/asm/schedule` | หน้า Control Plan (ล็อกอิน Firebase) | เก็บตารางพ่น (ครั้งที่ 1 = Day 1, ครั้งที่ 2 = Day 7) ของแต่ละจุด (เฉพาะเคสไข้เลือดออก) ลง KV `asm:<planKey>` |
 | `/asm/queue` | หน้า ASM Coordination | คิวแจ้งเตือน + สถานะต่อรอบ + ตัวอย่างข้อความ |
 | `/asm/send` | หน้า ASM Coordination | ปุ่ม "ส่งตอนนี้"/"ส่งซ้ำ" |
 | `/asm/reschedule` | หน้า ASM Coordination / Control Plan | เลื่อนวันพ่น Day 1/7 (หรือคืนค่าเดิม) — เก็บใน `asm:<planKey>`.dates ที่เดียว |

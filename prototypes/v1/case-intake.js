@@ -157,12 +157,28 @@
 
   // จับคู่ทีมจากชุมชน (ฟอร์มทะเบียน) หรือชื่อชุมชนในที่อยู่ — ไม่ทับทีมที่เจ้าหน้าที่เลือกเอง
   // ไม่พบในตาราง = ไม่มีทีม (ต้องเลือกเองก่อนยืนยัน) แทนการเดาทีม 1 ให้แจ้งผิดกลุ่ม
+  // ชุมชนที่ใช้เลือกทีม/แจ้ง อสม. — ที่อยู่ก่อน ถ้าชุมชน (ที่อยู่) เป็นนอกพื้นที่เทศบาล (กรอกไว้แต่ไม่อยู่ในตาราง 63 ชุมชน)
+  // หรือหาจากที่อยู่ไม่เจอ ให้ดูชุมชน (ที่ทำงาน) / ชื่อสถานที่ทำงานแทน (ผู้ใช้กำหนด 2026-12-03)
+  // คืน { team, community, via, where: "home" | "work" } หรือ null
+  function caseCommunity(c) {
+    var x = c.extra || {};
+    var home = String(x.homeCommunity || "").trim();
+    // กรอกชุมชน (ที่อยู่) ไว้แล้วแต่ไม่อยู่ในตาราง = นอกพื้นที่ — ไม่ค้นชื่อชุมชนจากข้อความที่อยู่ต่อ (กันจับผิดชื่อ)
+    var m = TEAM_ROUTING.match(home ? { community: home } : { address: c.address });
+    if (m) { m.where = "home"; return m; }
+    var w = TEAM_ROUTING.match({ community: x.workCommunity, address: x.workplace });
+    if (w) { w.where = "work"; return w; }
+    return null;
+  }
+
   function autoAssignTeam(c) {
     if (c._teamManual) return;
-    var m = TEAM_ROUTING.match({ community: c.extra && c.extra.homeCommunity, address: c.address });
+    var m = caseCommunity(c);
     if (m) {
       c.zone = m.team;
-      c._teamVia = m.via === "community" ? "จับคู่จากชุมชน " + m.community : "พบชุมชน " + m.community + " ในที่อยู่";
+      c._teamVia = m.where === "work"
+        ? "ที่อยู่นอกพื้นที่ — ใช้ชุมชนที่ทำงาน " + m.community
+        : (m.via === "community" ? "จับคู่จากชุมชน " + m.community : "พบชุมชน " + m.community + " ในที่อยู่");
     } else if (c._teamVia !== "ข้อมูลตัวอย่าง") {
       c.zone = null;
       c._teamVia = "";
@@ -808,11 +824,15 @@
   // แจ้งเคสเข้ากลุ่ม LINE ของทีมที่รับผิดชอบ — ไม่ส่งชื่อ/เลขบัตร/ที่อยู่เต็ม (ดู line-notify.js)
   function notifyTeam(c, now) {
     var record = sheetRecordOf(c);
+    var cm = caseCommunity(c);
+    var byWork = !c._teamManual && cm && cm.where === "work"; // ที่อยู่นอกพื้นที่ — ทีมรับเคสตามชุมชนที่ทำงาน
     var n = {
       notifyId: nextNotifyId++, caseId: c.caseId, teamId: c.zone, teamName: TEAMS[c.zone] || "ไม่ทราบทีม",
-      area: [c.extra && c.extra.homeCommunity, c.subdistrict ? "ต." + c.subdistrict : ""].filter(Boolean).join(" ") || "-",
+      area: byWork
+        ? "ชุมชน" + cm.community + " (ที่ทำงาน/เรียน — ที่อยู่ผู้ป่วยอยู่นอกพื้นที่)"
+        : [c.extra && c.extra.homeCommunity, c.subdistrict ? "ต." + c.subdistrict : ""].filter(Boolean).join(" ") || "-",
       disease: record.diseaseId ? record.diseaseId + " " + record.diseaseName : "",
-      onsetDate: record.onsetDate, coords: record.homeCoords,
+      onsetDate: record.onsetDate, coords: (byWork && record.workCoords) || record.homeCoords,
       update: !!c._notifiedOnce, status: "sending", timestampLabel: formatThaiDateTime(now)
     };
     var firstConfirm = !c._notifiedOnce;
@@ -822,16 +842,16 @@
     if (firstConfirm) notifyAsmNewCase(c, record, now);
   }
 
-  // แจ้ง อสม. ครั้งที่ 1 จาก 3 "รับแจ้งเคสใหม่" เข้ากลุ่ม LINE ของ อสม. ชุมชนนั้น (FEAT-ASM-04) — เฉพาะเคสไข้เลือดออก
-  // ครั้งที่ 2-3 (พ่นยา Day 1 / Day 7) Worker ส่งเองจากตารางพ่นในหน้า Control Plan
+  // แจ้ง อสม. "รับแจ้งเคสใหม่" (ไม่นับครั้ง) เข้ากลุ่ม LINE ของ อสม. ชุมชนนั้น (FEAT-ASM-04) — เฉพาะเคสไข้เลือดออก
+  // ครั้งที่ 1-2 (พ่นยา Day 1 / Day 7) Worker ส่งเองจากตารางพ่นในหน้า Control Plan
   var ASM_DISEASES = ["26", "27", "66"];
   function notifyAsmNewCase(c, record, now) {
     if (ASM_DISEASES.indexOf(String(record.diseaseId || "")) === -1) return;
-    var m = TEAM_ROUTING.match({ community: c.extra && c.extra.homeCommunity, address: c.address });
+    var m = caseCommunity(c); // ชุมชนเดียวกับที่ใช้เลือกทีม (ที่อยู่ หรือที่ทำงานถ้าที่อยู่นอกพื้นที่)
     var n = {
       kind: "asm", notifyId: nextNotifyId++, caseId: c.caseId, diseaseId: String(record.diseaseId),
       community: m ? m.community : "", teamName: "อสม. ชุมชน" + (m ? m.community : " (ไม่ทราบชุมชน)"),
-      area: "แจ้งเคสใหม่ (ครั้งที่ 1 จาก 3)", status: "sending", timestampLabel: formatThaiDateTime(now)
+      area: "แจ้งเคสใหม่", status: "sending", timestampLabel: formatThaiDateTime(now)
     };
     NOTIFICATIONS.unshift(n);
     sendLine(n);
@@ -1189,7 +1209,7 @@
         renderOCRTable();
         return;
       }
-      var commField = e.target.closest('[data-reg="homeCommunity"]');
+      var commField = e.target.closest('[data-reg="homeCommunity"], [data-reg="workCommunity"], [data-reg="workplace"]');
       if (commField) {
         var cc = getCaseById(parseInt(commField.closest("[data-register-id]").getAttribute("data-register-id"), 10));
         if (cc) { autoAssignTeam(cc); renderOCRTable(); }
