@@ -2829,3 +2829,6 @@ main.content-wrap {
 .ap-fuel td { padding: 2px 10px 2px 0; white-space: nowrap; }
 .ap-sign { margin: 14px 0 0 30%; line-height: 1.8; }
 @media (max-width: 640px) { .ap-sign { margin-left: 0; } .ap-fuel { margin-left: 0; } .ap-bill { position: static; display: inline-block; margin-bottom: 8px; } .ap-title { padding-top: 0; } }
+
+/* Control Plan — การ์ดจุดที่ไม่ได้ใช้ในแผน (2026-12-03) */
+.area-select-group-off { opacity: 0.65; }

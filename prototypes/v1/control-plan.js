@@ -837,10 +837,7 @@
       return '<option value="' + opt.value + '"' + (opt.value === fuelType ? " selected" : "") + '>' + escapeHtml(opt.label) + '</option>';
     }).join("");
 
-    var communityHtml =
-      '<div class="area-select-field-row"><span class="area-select-field-label">' +
-        (loc.type === "home" ? "ชุมชน (ที่อยู่)" : "ชุมชน (ที่ทำงาน)") +
-        ' <strong>' + escapeHtml(loc.community || "— ไม่ระบุ —") + "</strong></span></div>";
+    var communityHtml = ""; // ชุมชนแสดงในหัวการ์ดแล้ว (locCardTitle)
     var fieldsHtml = communityHtml + (loc.type === "home"
       ? (
           '<div class="area-select-field-row">' +
@@ -882,58 +879,47 @@
   // per active location (in home-then-work order), each preceded by a
   // sub-heading so the two stay visually distinct; with only 1 active
   // (the common case) it renders exactly as รอบ 13 did, with no heading.
+  // การ์ดแยกตามจุด (ผู้ใช้กำหนด 2026-12-03): เคสที่มีทั้งที่อยู่และที่ทำงานได้ 2 การ์ด ชื่อผู้ป่วยซ้ำทุกการ์ด
+  //   การ์ดที่ 1 — "ที่อยู่ <ชุมชน> <ที่อยู่>" · การ์ดที่ 2 — "ที่ทำงาน/เรียน: <ชุมชน> <สถานที่>"
+  // ปุ่ม "ใช้ในแผน" ของแต่ละการ์ด (class loc-tab-btn — ตัวจัดการคลิกเดิม) เปิด/ปิดจุดนั้น ต้องเหลืออย่างน้อย 1 จุดต่อเคส
+  function locCardTitle(loc) {
+    return loc.type === "home"
+      ? "ที่อยู่ " + [loc.community, loc.address + (loc.houseNo ? " เลขที่ " + loc.houseNo : "")].filter(Boolean).join(" ")
+      : "ที่ทำงาน/เรียน: " + [loc.community, loc.name].filter(Boolean).join(" ");
+  }
+
   function buildAreaGroup(area) {
-    var activeTypes = activeLocTypesByAreaId[area.id] || ["home"];
-    var homeActive = activeTypes.indexOf("home") !== -1;
-    var workActive = activeTypes.indexOf("work") !== -1;
-
-    var tabHomeClass = "btn btn-sm loc-tab-btn " + (homeActive ? "btn-primary" : "btn-outline");
-    var tabWorkClass = "btn btn-sm loc-tab-btn " + (workActive ? "btn-primary" : "btn-outline");
-
-    var orderedActiveTypes = LOC_TYPE_ORDER.filter(function (t) { return activeTypes.indexOf(t) !== -1; });
-    var showSubHeadings = true; // แยกแต่ละจุดออกจากกันชัดเจน (ชุมชน + ที่อยู่ ของจุดนั้น)
-    var subHeadingText = { home: "ที่อยู่ (บ้าน)", work: "ที่ทำงาน/เรียน" };
-
-    var fieldSectionsHtml = orderedActiveTypes.map(function (locType, idx) {
-      var loc = findLocation(area.id, locType);
-      var headingHtml = showSubHeadings
-        ? '<div class="area-select-subheading">จุดที่ ' + (idx + 1) + " — " + escapeHtml(subHeadingText[locType]) + '</div>'
-        : "";
-      return headingHtml + buildAreaFieldsHtml(area, loc);
-    }).join("");
-
-    // รอบ 18: "ไฟล์ต้นฉบับ" link right after the patientName heading —
-    // reuses .file-link + ICON_FILE from case-intake.js's pattern
-    // exactly (href="#", mock preventDefault() on click — see the
-    // .file-link click handler in initEvents() below).
+    var activeTypes = activeLocTypesByAreaId[area.id] || [area.locations[0].type];
     var fileLinkHtml = area.sourceUrl
       ? '<a class="file-link" href="' + escapeHtml(area.sourceUrl) + '" target="_blank" rel="noopener" title="เปิดไฟล์ต้นฉบับใน Google Drive">' +
           ICON_FILE + "ไฟล์ต้นฉบับ" + '</a>'
       : '<span class="body-secondary">' + escapeHtml(area.caseId) + '</span>';
-    var hasWork = !!findLocation(area.id, "work");
-    var hasHome = !!findLocation(area.id, "home");
+    var locs = LOC_TYPE_ORDER.map(function (t) { return findLocation(area.id, t); }).filter(Boolean);
 
-    return (
-      '<div class="area-select-group">' +
-        '<div class="area-select-group-head">' +
-          '<span class="area-select-name-group">' +
-            '<span class="area-select-name">' + escapeHtml(area.patientName) + '</span>' +
-            fileLinkHtml +
-          '</span>' +
-          '<span class="badge badge-' + (area.riskLevel === "สูง" ? "warning" : "neutral") + '">ความเสี่ยง' + escapeHtml(area.riskLevel) + '</span>' +
-        '</div>' +
-        '<div class="area-select-group-meta">' + escapeHtml(area.name) + ' &middot; ' + escapeHtml(area.clusterRef) + '</div>' +
-        '<div class="loc-tab-group" role="group" aria-label="เลือกสถานที่ควบคุมโรคของ ' + escapeHtml(area.patientName) + ' (เลือกได้มากกว่า 1 แห่ง)">' +
-          (hasHome
-            ? '<button type="button" class="' + tabHomeClass + '" data-area-id="' + area.id + '" data-loc-type="home" aria-pressed="' + homeActive + '">ชุมชน (ที่อยู่)</button>'
-            : '<button type="button" class="btn btn-sm btn-outline" disabled title="ชุมชน (ที่อยู่) อยู่นอกพื้นที่ — ใช้จุดที่ทำงานแทน">ชุมชน (ที่อยู่) — นอกพื้นที่</button>') +
-          (hasWork
-            ? '<button type="button" class="' + tabWorkClass + '" data-area-id="' + area.id + '" data-loc-type="work" aria-pressed="' + workActive + '">ชุมชน (ที่ทำงาน)</button>'
-            : '<button type="button" class="btn btn-sm btn-outline" disabled title="ทะเบียนยังไม่มีสถานที่ทำงาน/เรียนของเคสนี้">ชุมชน (ที่ทำงาน)</button>') +
-        '</div>' +
-        fieldSectionsHtml +
-      '</div>'
-    );
+    return locs.map(function (loc, idx) {
+      var active = activeTypes.indexOf(loc.type) !== -1;
+      var onlyActive = active && activeTypes.length === 1;
+      var toggleHtml = '<button type="button" class="btn btn-sm loc-tab-btn ' + (active ? "btn-primary" : "btn-outline") + '" data-area-id="' + area.id +
+        '" data-loc-type="' + loc.type + '" aria-pressed="' + active + '"' +
+        (onlyActive ? ' title="ต้องมีอย่างน้อย 1 จุดต่อเคส"' : "") + ">" +
+        (active ? "ใช้ในแผน ✓" : "ไม่ได้ใช้ในแผน — กดเพื่อใช้") + "</button>";
+      return (
+        '<div class="area-select-group' + (active ? "" : " area-select-group-off") + '">' +
+          '<div class="area-select-group-head">' +
+            '<span class="area-select-name-group">' +
+              '<span class="area-select-name">' + escapeHtml(area.patientName) + '</span>' +
+              fileLinkHtml +
+            '</span>' +
+            '<span class="badge badge-' + (area.riskLevel === "สูง" ? "warning" : "neutral") + '">ความเสี่ยง' + escapeHtml(area.riskLevel) + '</span>' +
+          '</div>' +
+          '<div class="area-select-subheading">การ์ดที่ ' + (idx + 1) + "</div>" +
+          '<div class="area-select-group-meta"><strong>' + escapeHtml(locCardTitle(loc)) + "</strong> &middot; " + escapeHtml(area.clusterRef) +
+            (loc.type === "work" && area.homeOutside ? " &middot; ที่อยู่ผู้ป่วยอยู่นอกพื้นที่" : "") + "</div>" +
+          '<div class="loc-tab-group">' + toggleHtml + "</div>" +
+          (active ? buildAreaFieldsHtml(area, loc) : "") +
+        "</div>"
+      );
+    }).join("");
   }
 
   function renderAreaList() {
