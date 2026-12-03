@@ -1515,12 +1515,17 @@
 
     AREAS = detail.cases.map(function (c, i) {
       var cl = c.clusterId ? clusterByKey[c.clusterId] : null;
-      var locations = [{
+      var workCommunity = (c.row && c.row.workCommunity) || "";
+      // จุดพ่นของเคส (ผู้ใช้กำหนด 2026-12-03): ชุมชน (ที่อยู่) เป็นนอกพื้นที่ (กรอกไว้แต่ไม่อยู่ในตาราง 63 ชุมชน)
+      // และมีที่ทำงาน -> ใช้เฉพาะจุดที่ทำงาน (ชุมชนที่ทำงาน + สถานที่ทำงาน/เรียน); มีทั้งที่อยู่และที่ทำงานในพื้นที่ -> ใช้ทั้ง 2 จุด
+      var hasWork = !!(c.workplace || c.work || workCommunity);
+      var homeOutside = homeCommunityOutside(c.community);
+      var locations = (homeOutside && hasWork) ? [] : [{
         type: "home", label: "ที่อยู่ (บ้าน)", address: c.address || ("ต." + c.subdistrict), houseNo: "",
         lat: c.home ? c.home.lat : null, lng: c.home ? c.home.lng : null,
         baseHouseholdsAt100m: HOUSEHOLDS_PER_100M_ESTIMATE, defaultRadius: 100
       }];
-      if (c.workplace || c.work) {
+      if (hasWork) {
         locations.push({
           type: "work", label: "สถานที่ทำงาน/เรียน", name: c.workplace || "สถานที่ทำงาน/เรียน",
           lat: c.work ? c.work.lat : null, lng: c.work ? c.work.lng : null,
@@ -1529,7 +1534,10 @@
       }
       return {
         id: i + 1, caseId: c.caseId,
-        name: ((c.community ? c.community + " " : "") + (c.subdistrict ? "ต." + c.subdistrict : "")).trim() || c.address || "-",
+        name: (homeOutside && hasWork)
+          ? "ชุมชน" + (workCommunity || "-") + " (ที่ทำงาน/เรียน — ที่อยู่นอกพื้นที่)"
+          : ((c.community ? c.community + " " : "") + (c.subdistrict ? "ต." + c.subdistrict : "")).trim() || c.address || "-",
+        workCommunity: workCommunity, homeOutside: homeOutside && hasWork,
         clusterRef: cl ? cl.name + (confirmed[cl.clusterId] ? " (ยืนยันแล้ว)" : " (รอยืนยัน)") : "เคสเดี่ยว",
         riskLevel: cl ? "สูง" : "ปานกลาง",
         patientName: c.patientName,
@@ -1548,7 +1556,7 @@
       area.locations.forEach(function (loc) {
         var saved = planByKey[area.caseId + ":" + loc.type];
         var key = getLocationKey(area.id, loc.type);
-        if (!saved) { if (loc.type === "home") active.push("home"); return; }
+        if (!saved) { active.push(loc.type); return; } // ยังไม่เคยบันทึกแผน: ทุกจุดของเคสอยู่ในแผน (ที่อยู่ + ที่ทำงาน)
         if (saved.active === "Y") active.push(loc.type);
         if (saved.radius) radiusByKey[key] = parseInt(saved.radius, 10) || 100;
         if (saved.fuelType) fuelTypeByKey[key] = saved.fuelType;
@@ -1559,7 +1567,7 @@
         }
         sprayDoneByKey[key] = { 0: saved.day0Done === "Y", 1: saved.day1Done === "Y", 7: saved.day7Done === "Y" };
       });
-      activeLocTypesByAreaId[area.id] = active.length ? active : ["home"];
+      activeLocTypesByAreaId[area.id] = active.length ? active : [area.locations[0].type];
     });
 
     loadInfo = { loading: false, error: detail.error, windowDays: detail.windowDays };
@@ -1583,8 +1591,14 @@
     if (!window.AidsrpTeams) return "";
     var m = loc.type === "home"
       ? window.AidsrpTeams.match({ community: area.community, address: loc.address || area.address })
-      : window.AidsrpTeams.match({ address: loc.name });
+      : window.AidsrpTeams.match({ community: area.workCommunity, address: loc.name });
     return m ? m.community : "";
+  }
+
+  // ชุมชน (ที่อยู่) กรอกไว้แต่ไม่ใช่ชุมชนในเทศบาล = นอกพื้นที่ (ช่องว่าง = ไม่ทราบ ไม่นับเป็นนอกพื้นที่)
+  function homeCommunityOutside(homeCommunity) {
+    var h = String(homeCommunity || "").trim();
+    return !!(h && window.AidsrpTeams && !window.AidsrpTeams.match({ community: h }));
   }
 
   function syncAsmSchedule(areas, fetchDates) {
