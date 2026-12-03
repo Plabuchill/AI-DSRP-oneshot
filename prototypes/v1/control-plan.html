@@ -191,19 +191,15 @@
         <button type="button" class="btn btn-primary" id="btn-generate-approval" disabled>สร้างร่างเอกสาร</button>
       </div>
 
-      <textarea class="report-textarea no-print" id="approval-textarea" rows="16" aria-label="ร่างใบขออนุมัติเบิกน้ำมัน/น้ำยาเคมี (แก้ไขได้)" placeholder="ร่างเอกสารจะปรากฏที่นี่หลังกด “สร้างร่างเอกสาร” — สามารถแก้ไขข้อความได้ก่อนส่งขออนุมัติ"></textarea>
-
-      <!-- Printable view (รอบ 12) — kept in sync with #approval-textarea via
-           control-plan.js syncApprovalPrintView(); hidden normally, shown
-           only under @media print (styles.css) so "พิมพ์เป็น PDF" prints a
-           plain readable document instead of a scrollable textarea box. -->
-      <pre id="approval-print-view" class="print-only"></pre>
+      <div id="approval-forms" class="ap-forms" aria-live="polite">
+        <p class="area-select-summary">ร่างใบขออนุมัติเบิกน้ำมันสรุปจากแผนปฏิบัติงานที่ยืนยันแล้ว (1 ใบต่อทีมพ่น) — ยืนยันแผนด้านบนก่อน แล้วกด "สร้างร่างเอกสาร"</p>
+      </div>
 
       <div class="report-actions no-print">
         <button type="button" class="btn btn-outline" id="btn-send-approval" disabled>ส่งขออนุมัติ</button>
         <button type="button" class="btn btn-outline" id="btn-mock-approve" style="display:none;">อนุมัติ (จำลองผู้บริหารกดอนุมัติ)</button>
         <button type="button" class="btn btn-outline" id="btn-mock-reject" style="display:none;">ไม่อนุมัติ (จำลองผู้บริหารกดไม่อนุมัติ)</button>
-        <button type="button" class="btn btn-outline" id="btn-print-approval" style="display:none;">พิมพ์เป็น PDF</button>
+        <button type="button" class="btn btn-outline" id="btn-print-approval" style="display:none;">พิมพ์ / บันทึก PDF</button>
         <span class="report-status" id="approval-status"></span>
       </div>
     </div>

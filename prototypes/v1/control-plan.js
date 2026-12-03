@@ -416,12 +416,12 @@
     areaSelectSummary: document.getElementById("area-select-summary"),
     miniMapWrap: document.getElementById("control-plan-mini-map-wrap"),
     btnGenerateApproval: document.getElementById("btn-generate-approval"),
-    approvalTextarea: document.getElementById("approval-textarea"),
+    approvalForms: document.getElementById("approval-forms"),
     btnSendApproval: document.getElementById("btn-send-approval"),
     btnMockApprove: document.getElementById("btn-mock-approve"),
     btnMockReject: document.getElementById("btn-mock-reject"),
     btnPrintApproval: document.getElementById("btn-print-approval"),
-    approvalPrintView: document.getElementById("approval-print-view"),
+
     approvalStatus: document.getElementById("approval-status"),
     btnGenerateWorkplan: document.getElementById("btn-generate-workplan"),
     workplanSheets: document.getElementById("workplan-sheets"),
@@ -948,7 +948,7 @@
     // รอบ 13: every case is always in the plan, so the pool is never
     // empty — the "สร้างร่างเอกสาร" button no longer needs to be
     // disabled based on pool.length.
-    els.btnGenerateApproval.disabled = false;
+    els.btnGenerateApproval.disabled = !confirmedPlan; // ต้องยืนยันแผนปฏิบัติงานก่อน
 
     renderMiniMap(pool);
   }
@@ -962,112 +962,74 @@
      tracked separately via approvalState — this text only mirrors
      the paper form's blank signature lines, it isn't wired to them.
      --------------------------------------------------------- */
-  var ULV_UNIT_SETS = ["022/023", "024/025", "026/027"];
+  /* ---------------------------------------------------------
+     ร่างใบขออนุมัติเบิกน้ำมัน (แบบ "บันทึกขออนุมัติจัดซื้อน้ำมันเชื้อเพลิง/แก็ส" ของหน่วยงาน, 2026-12-03)
+     สรุปจากแผนปฏิบัติงานที่ยืนยันแล้ว — 1 ใบต่อทีมพ่นต่อวัน: ทีม / วันที่ / จำนวนแห่ง และยอดดีเซล + แก๊สโซฮอล์ 95
+     ทั้งช่องขออนุมัติเบิกจ่ายและช่องผู้อนุมัติ (น้ำยาเคมีไม่อยู่ในใบนี้) ช่องอื่น (ชื่อ เครื่อง เลขที่ ลงวันที่ ลงชื่อ)
+     เว้นว่างไว้เขียนมือ — พิมพ์แนบแผนปฏิบัติงานของทีมนั้นท้ายใบ
+     --------------------------------------------------------- */
+  var AP_DOTS = "..........................................";
+  // ตราเทศบาลนครเชียงราย (ผู้ใช้ส่งให้ 2026-12-03) — URL เต็มเพื่อให้หน้าต่างพิมพ์ (about:blank) โหลดได้
+  var AP_LOGO_URL = new URL("img/chiangrai-municipality-logo.png", location.href).href;
+  var AP_DOTS_SHORT = "..............................";
 
-  function buildApprovalText(pool) {
-    var totalHouseholds = pool.reduce(function (sum, item) { return sum + item.households; }, 0);
-    var ulvUnits = ULV_UNIT_SETS[(pool.length - 1) % ULV_UNIT_SETS.length];
-
-    // Mock fuel-liter estimate: no real consumption data exists in this
-    // prototype, so scale a plausible figure off the households/areas
-    // covered — same "mock, needs human review" spirit as the rest of
-    // this AI-drafted document.
-    var dieselLiters = Math.max(10, Math.round(totalHouseholds * 0.5));
-    var gasoholLiters = Math.max(5, pool.length * 5);
-    var lubricantLiters = Math.max(2, pool.length * 2);
-
-    // BUILD-PLAN.md รอบ 23: aggregate each pool item's chosen fuelType
-    // (enum(gasoline, diesel, lubricant, chemical, other) — DATA-MODEL.md)
-    // into a ☑/☐ mark per checkbox line below, instead of the old
-    // always-☑-diesel/gasohol/lubricant + always-☐-other. The real paper
-    // form has no separate "น้ำยาเคมี" box, so "chemical" is folded into
-    // the "อื่นๆ" line together with "other" (per BUILD-PLAN.md note).
-    var hasGasoline = pool.some(function (item) { return item.fuelType === "gasoline"; });
-    var hasDiesel = pool.some(function (item) { return item.fuelType === "diesel"; });
-    var hasLubricant = pool.some(function (item) { return item.fuelType === "lubricant"; });
-    var hasOther = pool.some(function (item) { return item.fuelType === "chemical" || item.fuelType === "other"; });
-
-    var markDiesel = hasDiesel ? "☑" : "☐";
-    var markGasohol = hasGasoline ? "☑" : "☐";
-    var markLubricant = hasLubricant ? "☑" : "☐";
-    var markOther = hasOther ? "☑" : "☐";
-
-    var siteListText = pool.map(function (item, i) {
-      return (i + 1) + ". " + item.area.patientName + " — " + locDescriptor(item.loc) + " (" + item.households + " หลังคาเรือน, รัศมี " + item.radius + " ม.)";
-    }).join("\n");
-
-    var lines = [
-      "บิลที่ ..................................................",
-      "เล่มที่/เลขที่ .......................................",
-      "",
-      "บันทึกขออนุมัติจัดซื้อน้ำมันเชื้อเพลิง/แก๊ส",
-      "",
-      "ส่วนราชการ เทศบาล กองการแพทย์ งานเวชกรรมสังคม",
-      "ที่ ......................../.......................... ลงวันที่ " + formatThaiDate(new Date()),
-      "เรื่อง ขออนุมัติจัดซื้อน้ำมันเชื้อเพลิงและหล่อลื่น โดยเฉพาะเจาะจง",
-      "เรียน ผู้อำนวยการกองการแพทย์",
-      "",
-      "ข้าพเจ้า .................................................... พนักงานพ่นเคมี",
-      "☑ หมอกควัน/ULV หมายเลข " + ulvUnits,
-      "",
-      "ได้ออกปฏิบัติงานพ่นเคมี หมอกควัน/ULV ครั้งที่ .......... ในการควบคุมการแพร่ระบาดของโรคไข้เลือดออก",
-      "วันที่ " + formatThaiDate(new Date()) + " จำนวน " + pool.length + " แห่ง ณ",
-      siteListText,
-      "",
-      "ขออนุมัติเบิกจ่ายน้ำมันเชื้อเพลิง ดังนี้",
-      markDiesel + " ดีเซล        จำนวน " + dieselLiters + " ลิตร        " + markGasohol + " แก๊สโซฮอล์ 95   จำนวน " + gasoholLiters + " ลิตร",
-      markLubricant + " น้ำมันหล่อลื่น   จำนวน " + lubricantLiters + " ลิตร        " + markOther + " อื่นๆ ....................... จำนวน ......... ลิตร",
-      "",
-      "จึงเรียนมาเพื่อโปรดพิจารณาอนุมัติ",
-      "",
-      "ลงชื่อ.................................................... พนักงานทีมพ่นเคมี",
-      "(....................................................)",
-      "",
-      "ลงชื่อ.................................................... หัวหน้างาน",
-      "(....................................................)",
-      "",
-      "ผู้อนุมัติ",
-      "☐ ดีเซล        จำนวน ......... ลิตร        ☐ แก๊สโซฮอล์ 95   จำนวน ......... ลิตร",
-      "☐ น้ำมันหล่อลื่น   จำนวน ......... ลิตร        ☐ อื่นๆ ....................... จำนวน ......... ลิตร",
-      "ลงชื่อ.................................................... ผู้อนุมัติ",
-      "(....................................................)",
-      "",
-      "กรรมการตรวจรับพัสดุ",
-      "ได้ตรวจสอบปริมาณครบถ้วน ถูกต้องเรียบร้อยแล้ว",
-      "ลงชื่อ.................................................... เจ้าหน้าที่ตรวจรับวัสดุเชื้อเพลิง",
-      "(....................................................)",
-      "",
-      "หมายเหตุ: ร่างเอกสารนี้สร้างโดยระบบ AI ตามแบบฟอร์มจริงของหน่วยงาน จากพื้นที่/ตำแหน่งและรัศมีที่เลือกไว้ในระบบ (พิกัดในระบบต้นแบบเป็นข้อมูลสมมุติ; จำนวนน้ำมันเป็นตัวเลขประมาณการ) โปรดตรวจสอบความถูกต้อง กรอกช่องว่าง และลงนามจริงก่อนยื่นขออนุมัติ"
-    ];
-    return lines.join("\n");
+  function apFuelLines(t) {
+    var box = function (on) { return '<span class="ap-box">' + (on ? "&#10003;" : "") + "</span>"; };
+    var amt = function (n) { return n > 0 ? '<span class="ap-fill">' + escapeHtml(wpFormatTotal(n)) + "</span>" : "............"; };
+    return '<table class="ap-fuel"><tr>' +
+        "<td>" + box(t.diesel > 0) + " ดีเซล</td><td>จำนวน " + amt(t.diesel) + " ลิตร</td>" +
+        "<td>" + box(t.gas > 0) + " แก็สโซฮอล์ 95</td><td>จำนวน " + amt(t.gas) + " ลิตร</td></tr><tr>" +
+        "<td>" + box(false) + " น้ำมันหล่อลื่น</td><td>จำนวน ............ ลิตร</td>" +
+        "<td>" + box(false) + " อื่นๆ............................</td><td>จำนวน ......... ลิตร</td></tr></table>";
   }
 
-  // Keeps the hidden #approval-print-view <pre> (รอบ 12) in sync with the
-  // editable textarea, so window.print() (triggered from "พิมพ์เป็น PDF")
-  // always prints the latest text the user sees/edited — a plain <pre>
-  // instead of the <textarea> itself so print output isn't clipped to a
-  // scrollable box. Uses textContent (not innerHTML) so no HTML-escaping
-  // is needed for arbitrary user-edited text.
-  function syncApprovalPrintView() {
-    if (els.approvalPrintView) els.approvalPrintView.textContent = els.approvalTextarea.value;
+  function apSign(role) {
+    return '<div class="ap-sign">ลงชื่อ' + AP_DOTS_SHORT + role + "<br>(" + AP_DOTS_SHORT + ")</div>";
+  }
+
+  function approvalFormHtml(sheet, date) {
+    var t = wpTotals(sheet);
+    return '<div class="ap-form">' +
+      '<div class="ap-bill">บิลที่ ' + AP_DOTS_SHORT + '<br>เล่มที่/เลขที่ ' + AP_DOTS_SHORT + "</div>" +
+      '<img class="ap-logo" src="' + AP_LOGO_URL + '" alt="ตราเทศบาลนครเชียงราย">' +
+      '<div class="ap-title">บันทึกขออนุมัติจัดซื้อน้ำมันเชื้อเพลิง/แก็ส</div>' +
+      "<p><b>ส่วนราชการ</b> <u>กองการแพทย์ กลุ่มงานเวชกรรมสังคม งานป้องกันและควบคุมโรคติดต่อและโรคไม่ติดต่อ โทร 0 5372 7189</u></p>" +
+      "<p><b>ที่</b> ชร 52013.2/" + AP_DOTS + " <b>ลงวันที่</b> " + AP_DOTS + "</p>" +
+      "<p><b>เรื่อง</b> ขออนุมัติจัดซื้อน้ำมันเชื้อเพลิงและหล่อลื่น โดยเฉพาะเจาะจง</p>" +
+      "<p><b>เรียน</b> ผู้อำนวยการกองการแพทย์</p>" +
+      '<p class="ap-ind">ข้าพเจ้า ' + AP_DOTS + AP_DOTS + " พนักงานพ่นเคมี ได้ออกปฏิบัติงานพ่นเคมี</p>" +
+      '<p>โดยใช้เครื่อง <span class="ap-box"></span> หมอกควัน หมายเลข <span class="ap-box"></span> ULV หมายเลข 022/ 023/ 024/ 025/ 026/ 027/ 029/ 030/ 031</p>' +
+      '<p>ในการควบคุมการแพร่ระบาดของโรคไข้เลือดออก ทีม <span class="ap-fill">' + sheet.teamId + '</span> วันที่ <span class="ap-fill">' +
+        escapeHtml(formatThaiDateFull(date)) + '</span> จำนวน <span class="ap-fill">' + sheet.rows.length + "</span> แห่ง</p>" +
+      "<p>รายละเอียดตามแผนปฏิบัติงานแนบท้าย</p>" +
+      '<p class="ap-ind">ขออนุมัติเบิกจ่ายน้ำมันเชื้อเพลิง ดังนี้</p>' + apFuelLines(t) +
+      '<p class="ap-ind">จึงเรียนมาเพื่อโปรดพิจารณาอนุมัติ</p>' +
+      apSign("พนักงานทีมพ่นเคมี") + apSign("หัวหน้างาน") +
+      '<p class="ap-sec"><b>ผู้อนุมัติ</b></p>' + apFuelLines(t) + apSign("ผู้อนุมัติ") +
+      '<p class="ap-sec"><b>กรรมการตรวจรับพัสดุ</b></p><p class="ap-ind">ได้ตรวจสอบปริมาณครบถ้วน ถูกต้องเรียบร้อยแล้ว</p>' +
+      apSign("เจ้าหน้าที่ตรวจรับวัสดุเชื้อเพลิง") +
+    "</div>";
   }
 
   function generateApproval() {
-    var pool = getSelectedPool(); // at least AREAS.length items (one per case, more if a case has both locations active — รอบ 16)
-
-    els.approvalTextarea.value = buildApprovalText(pool);
-    syncApprovalPrintView();
+    if (!confirmedPlan || !confirmedPlan.sheets.length) {
+      els.approvalForms.innerHTML = '<p class="area-select-summary">ยังไม่มีแผนปฏิบัติงานที่ยืนยันแล้ว — สร้างร่างแผนปฏิบัติงานด้านบนแล้วกด "ยืนยันใช้แผนนี้" ก่อน</p>';
+      return;
+    }
+    els.approvalForms.innerHTML =
+      '<p class="area-select-summary">สรุปจากแผนปฏิบัติงานที่ยืนยันแล้ว วันที่ ' + escapeHtml(formatThaiDateFull(confirmedPlan.date)) +
+      " — " + confirmedPlan.sheets.length + " ใบ (1 ใบต่อทีมพ่น) · ช่องว่างไว้เขียนมือหลังพิมพ์</p>" +
+      confirmedPlan.sheets.map(function (sh) { return approvalFormHtml(sh, confirmedPlan.date); }).join("");
     approvalState = "draft";
     els.btnSendApproval.disabled = false;
     els.btnMockApprove.style.display = "none";
     els.btnMockReject.style.display = "none";
-    els.btnPrintApproval.style.display = "none";
+    els.btnPrintApproval.style.display = "";
     els.approvalStatus.innerHTML = "";
   }
 
   function sendApproval() {
-    var text = els.approvalTextarea.value.trim();
-    if (!text) return;
+    if (!confirmedPlan || !els.approvalForms.querySelector(".ap-form")) return;
 
     approvalState = "sent";
     approvalSentAtLabel = formatThaiDateTime(new Date());
@@ -1076,7 +1038,6 @@
     els.btnMockApprove.style.display = "";
     els.btnMockReject.style.display = "";
     els.btnPrintApproval.style.display = "";
-    syncApprovalPrintView();
   }
 
   function mockApprove() {
@@ -1103,13 +1064,38 @@
     els.btnMockApprove.style.display = "none";
   }
 
-  // "พิมพ์เป็น PDF" (รอบ 12) — no PDF library involved; this just opens
-  // the browser's native print dialog (users choose "Save as PDF" as
-  // the print destination there), styled via the @media print rules in
-  // styles.css that hide everything except #approval-print-view.
+  // พิมพ์ / บันทึก PDF — หน้าต่างใหม่ A4 แนวตั้ง: ใบขออนุมัติของแต่ละทีม ตามด้วยแผนปฏิบัติงานของทีมนั้น (แนบท้าย)
   function printApproval() {
-    syncApprovalPrintView();
-    window.print();
+    if (!confirmedPlan || !confirmedPlan.sheets.length) return;
+    var w = window.open("", "_blank");
+    if (!w) { els.approvalStatus.textContent = "เบราว์เซอร์บล็อกหน้าต่างพิมพ์ — อนุญาตป๊อปอัปสำหรับเว็บนี้แล้วลองอีกครั้ง"; return; }
+    var css =
+      "@page{size:A4 portrait;margin:14mm 16mm}body{font-family:'Sarabun','TH Sarabun New',Tahoma,sans-serif;color:#000;margin:0;font-size:12pt;line-height:1.55}" +
+      ".ap-form,.wp-sheet{page-break-after:always}.wp-sheet:last-child{page-break-after:auto}" +
+      ".ap-form{position:relative}.ap-logo{display:block;height:118px;margin:0 auto -6px}.ap-bill{position:absolute;right:0;top:0;border:1px solid #000;padding:4px 10px;font-weight:700;font-size:10.5pt;white-space:nowrap}" +
+      ".ap-title{text-align:center;font-weight:700;font-size:15pt;margin:0 0 12px}.ap-form p{margin:4px 0}.ap-ind{text-indent:3em}" +
+      ".ap-sec{margin-top:14px!important}.ap-fill{font-weight:700;border-bottom:1px dotted #000;padding:0 6px}" +
+      ".ap-box{display:inline-block;width:13px;height:13px;border:1.3px solid #000;line-height:13px;text-align:center;font-size:11pt;font-weight:700;vertical-align:-1px}" +
+      ".ap-fuel{margin:4px 0 4px 3em;border-collapse:collapse}.ap-fuel td{padding:2px 10px 2px 0;white-space:nowrap}" +
+      ".ap-sign{margin:18px 0 0 30%;line-height:1.8;white-space:nowrap}" +
+      ".wp-title{text-align:center;font-size:16pt;font-weight:700;border:1px solid #000;padding:6px;margin-bottom:6px}" +
+      ".wp-head-row{display:flex;align-items:baseline;margin-bottom:6px}.wp-team{color:#c00;font-weight:700;font-size:11pt;flex:1}" +
+      ".wp-date{font-size:14pt;font-weight:700;flex:2;text-align:center;padding-right:10%}" +
+      ".wp-table{width:100%;border-collapse:collapse;font-size:10pt}.wp-table th,.wp-table td{border:1px solid #000;padding:3px 4px;vertical-align:middle}" +
+      ".wp-table th{background:#dde8f6}.wp-c{text-align:center}.wp-sub{margin-top:4px}" +
+      ".wp-box{display:inline-block;width:16px;height:16px;border:1.5px solid #000;line-height:16px;font-weight:700}.wp-note{color:#c00;margin-top:6px;font-size:11pt}";
+    var body = confirmedPlan.sheets.map(function (sh, i) {
+      return approvalFormHtml(sh, confirmedPlan.date) + wpSheetHtml(sh, i, false, confirmedPlan.date);
+    }).join("");
+    w.document.write('<!doctype html><html lang="th"><head><meta charset="utf-8"><title>ขออนุมัติเบิกน้ำมัน ' +
+      escapeHtml(formatThaiDateFull(confirmedPlan.date)) + "</title><style>" + css + "</style></head><body>" + body + "</body></html>");
+    w.document.close();
+    w.focus();
+    // รอตราเทศบาลโหลดก่อนสั่งพิมพ์ (ไม่งั้นอาจพิมพ์ออกมาไม่มีตรา)
+    var imgs = Array.prototype.slice.call(w.document.images);
+    Promise.all(imgs.map(function (im) {
+      return im.complete ? null : new Promise(function (res) { im.onload = im.onerror = res; });
+    })).then(function () { setTimeout(function () { w.print(); }, 200); });
   }
 
   /* ---------------------------------------------------------
@@ -1193,7 +1179,8 @@
   }
 
   // editable = ตารางบนเว็บ (มีช่องกรอก), ไม่ editable = ฉบับพิมพ์ (ข้อความล้วน)
-  function wpSheetHtml(sheet, si, editable) {
+  function wpSheetHtml(sheet, si, editable, date) {
+    date = date || wpDate;
     var totals = wpTotals(sheet);
     var cell = function (ri, field, value, cls) {
       return editable
@@ -1222,12 +1209,12 @@
         "</tr>";
     }).join("") : '<tr><td colspan="12" class="wp-c">ไม่มีจุดพ่นของทีมนี้ในวันที่เลือก</td></tr>';
     return '<div class="wp-sheet">' +
-      '<div class="wp-title">แผนการปฏิบัติงานป้องกันและควบคุมโรคไข้เลือดออก พ.ศ.' + (wpDate.getFullYear() + 543) + "</div>" +
+      '<div class="wp-title">แผนการปฏิบัติงานป้องกันและควบคุมโรคไข้เลือดออก พ.ศ.' + (date.getFullYear() + 543) + "</div>" +
       '<div class="wp-head-row">' +
         '<div class="wp-team">' + (editable
           ? '<input type="text" class="wp-input wp-team-input" data-sheet="' + si + '" data-field="header" value="' + escapeHtml(sheet.header) + '" placeholder="ทีมพ่น / หัวหน้าทีม / เบอร์โทร" aria-label="ชื่อทีมพ่น หัวหน้าทีม และเบอร์โทร">'
           : escapeHtml(sheet.header)) + "</div>" +
-        '<div class="wp-date">วันที่ ' + escapeHtml(formatThaiDateFull(wpDate)) + "</div>" +
+        '<div class="wp-date">วันที่ ' + escapeHtml(formatThaiDateFull(date)) + "</div>" +
       "</div>" +
       '<table class="wp-table">' +
         "<thead>" +
@@ -1295,8 +1282,12 @@
 
   // ยืนยันแผน -> คิวแจ้ง อสม. ใช้วัน/เวลาตามแผนนี้ (asm-sync.js -> Worker /asm/confirm-plan)
   // รอบที่แจ้ง อสม. ไปแล้วแต่วัน/เวลาเปลี่ยน Worker ส่งข้อความแก้ไขทันที รอบที่ยังไม่แจ้งส่ง 16:00 น. วันก่อนพ่นตามเดิม
+  var confirmedPlan = null; // { date, sheets } — สำเนาแผนตอนกดยืนยัน ใช้ร่างใบขออนุมัติเบิกน้ำมัน
+
   function confirmWorkplan() {
     if (!wpSheets.length) return;
+    confirmedPlan = { date: new Date(wpDate.getTime()), sheets: JSON.parse(JSON.stringify(wpSheets)) };
+    els.btnGenerateApproval.disabled = false;
     els.workplanStatus.innerHTML = '<span class="badge badge-confirmed">' + ICON_CHECK + "ยืนยันใช้แผนนี้แล้ว &middot; " + formatThaiDateTime(new Date()) + "</span>";
     var items = [];
     wpSheets.forEach(function (sh) {
@@ -1479,7 +1470,7 @@
     els.btnMockApprove.addEventListener("click", mockApprove);
     els.btnMockReject.addEventListener("click", mockReject);
     els.btnPrintApproval.addEventListener("click", printApproval);
-    els.approvalTextarea.addEventListener("input", syncApprovalPrintView);
+
     els.btnGenerateWorkplan.addEventListener("click", generateWorkplan);
     els.btnConfirmWorkplan.addEventListener("click", confirmWorkplan);
     els.btnPrintWorkplan.addEventListener("click", printWorkplan);
