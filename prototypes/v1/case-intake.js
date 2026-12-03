@@ -186,151 +186,10 @@
   }
 
   /* ---------------------------------------------------------
-     Mock cases — OCR-extracted data awaiting human review.
-     Case #1 is pre-seeded as already confirmed, to show the
-     "downstream" state (notification log + pinned on map) on load.
+     เคสในตาราง OCR Review — เริ่มว่าง มีเฉพาะเอกสารที่อัปโหลดจริง (เอาเคสตัวอย่าง DEMO-00x ออกแล้ว 2026-12-03
+     ตามที่ผู้ใช้ขอเพื่อทดสอบจริง — ข้อมูลเคสตัวอย่างเดิมดูได้ใน git history)
      --------------------------------------------------------- */
-  var CASES = [
-    {
-      id: 1,
-      fileName: "รพ.สต.บ้านเป็ด_290857_case01.pdf",
-      fileType: "PDF",
-      fileSize: "842 KB",
-      uploadedLabel: "19 ส.ค. 2569, 13:40 น.",
-      patientName: "กิตติ มั่นคง",
-      hn: "HN-57765",
-      houseNo: "45",
-      villageNo: "3",
-      village: "บ้านเป็ดใหม่",
-      subdistrict: "บ้านเป็ด",
-      district: "เมือง",
-      province: "ขอนแก่น",
-      onsetDate: "14 ส.ค. 2569",
-      labResult: "มือ เท้า ปาก (HFMD) — Positive",
-      zone: 3,
-      geoAccuracy: "high",
-      geoAdjusted: false,
-      status: "confirmed",
-      latitude: 16.4419, longitude: 102.7856, // พิกัดสมมุติในพื้นที่ตามที่อยู่ (ไม่ใช่บ้านจริงของใคร)
-      mapX: 22, mapY: 68,
-      seedLogTimestamp: "19 ส.ค. 2569, 14:02 น."
-    },
-    {
-      id: 2,
-      fileName: "รพช.เมืองขอนแก่น_scan_0231.jpg",
-      fileType: "JPEG",
-      fileSize: "1.4 MB",
-      uploadedLabel: "20 ส.ค. 2569, 08:05 น.",
-      patientName: "สมหญิง ใจดี",
-      hn: "HN-58231",
-      houseNo: "12",
-      villageNo: "4",
-      village: "บ้านโนนสวรรค์",
-      subdistrict: "หนองบัว",
-      district: "เมือง",
-      province: "ขอนแก่น",
-      onsetDate: "15 ส.ค. 2569",
-      labResult: "ไข้เลือดออก (Dengue NS1) — Positive",
-      zone: 3,
-      geoAccuracy: "low",
-      geoAdjusted: false,
-      status: "pending",
-      latitude: 16.4560, longitude: 102.8215, // พิกัดสมมุติในพื้นที่ตามที่อยู่ (ไม่ใช่บ้านจริงของใคร)
-      mapX: 30, mapY: 45
-    },
-    {
-      id: 3,
-      fileName: "รพ.นครราชสีมา_report_60142.pdf",
-      fileType: "PDF",
-      fileSize: "763 KB",
-      uploadedLabel: "20 ส.ค. 2569, 08:12 น.",
-      patientName: "ประเสริฐ ศรีสุข",
-      hn: "HN-60142",
-      houseNo: "5",
-      villageNo: "2",
-      village: "บ้านท่าช้าง",
-      subdistrict: "ท่าช้าง",
-      district: "เมือง",
-      province: "นครราชสีมา",
-      onsetDate: "16 ส.ค. 2569",
-      labResult: "ไข้หวัดใหญ่ (Influenza A) — Positive",
-      zone: 2,
-      geoAccuracy: "high",
-      geoAdjusted: false,
-      status: "pending",
-      latitude: 14.9707, longitude: 102.1366, // พิกัดสมมุติในพื้นที่ตามที่อยู่ (ไม่ใช่บ้านจริงของใคร)
-      mapX: 55, mapY: 30
-    },
-    {
-      id: 4,
-      fileName: "รพ.แม่ริม_lab_59987.pdf",
-      fileType: "PDF",
-      fileSize: "690 KB",
-      uploadedLabel: "20 ส.ค. 2569, 08:20 น.",
-      patientName: "วาสนา บุญมี",
-      hn: "HN-59987",
-      houseNo: "33",
-      villageNo: "7",
-      village: "บ้านสันติสุข",
-      subdistrict: "สันติสุข",
-      district: "แม่ริม",
-      province: "เชียงใหม่",
-      onsetDate: "17 ส.ค. 2569",
-      labResult: "โควิด-19 (RT-PCR) — Positive",
-      zone: 1,
-      geoAccuracy: "high",
-      geoAdjusted: false,
-      status: "pending",
-      latitude: 18.9125, longitude: 98.9447, // พิกัดสมมุติในพื้นที่ตามที่อยู่ (ไม่ใช่บ้านจริงของใคร)
-      mapX: 78, mapY: 55
-    },
-    {
-      id: 5,
-      fileName: "รพ.บางละมุง_foodpoison_61200.jpg",
-      fileType: "JPEG",
-      fileSize: "1.1 MB",
-      uploadedLabel: "20 ส.ค. 2569, 08:31 น.",
-      patientName: "อนุชา ทองแท้",
-      hn: "HN-61200",
-      houseNo: "8",
-      villageNo: "1",
-      village: "บ้านคลองใหญ่",
-      subdistrict: "คลองใหญ่",
-      district: "บางละมุง",
-      province: "ชลบุรี",
-      onsetDate: "18 ส.ค. 2569",
-      labResult: "อาหารเป็นพิษ — ยืนยันทางคลินิก",
-      zone: 4,
-      geoAccuracy: "low",
-      geoAdjusted: false,
-      status: "pending",
-      latitude: 12.9727, longitude: 100.9061, // พิกัดสมมุติในพื้นที่ตามที่อยู่ (ไม่ใช่บ้านจริงของใคร)
-      mapX: 45, mapY: 80
-    },
-    {
-      id: 6,
-      fileName: "รพ.สต.เกาะแก้ว_dengue_58890.pdf",
-      fileType: "PDF",
-      fileSize: "905 KB",
-      uploadedLabel: "20 ส.ค. 2569, 08:44 น.",
-      patientName: "ละออ แสงจันทร์",
-      hn: "HN-58890",
-      houseNo: "21",
-      villageNo: "5",
-      village: "บ้านหาดทราย",
-      subdistrict: "เกาะแก้ว",
-      district: "เมือง",
-      province: "สงขลา",
-      onsetDate: "19 ส.ค. 2569",
-      labResult: "ไข้เลือดออก (Dengue NS1) — Positive",
-      zone: 5,
-      geoAccuracy: "high",
-      geoAdjusted: false,
-      status: "pending",
-      latitude: 7.1798, longitude: 100.5951, // พิกัดสมมุติในพื้นที่ตามที่อยู่ (ไม่ใช่บ้านจริงของใคร)
-      mapX: 65, mapY: 20
-    }
-  ];
+  var CASES = [];
 
   // Snapshot the original mock map position of every case *before* any
   // manual geo-adjustment can happen, so "เลิกทำ" (undo) can restore it
@@ -665,6 +524,10 @@
 
   function renderOCRTable() {
     els.ocrTableBody.innerHTML = "";
+    if (!CASES.length) {
+      els.ocrTableBody.innerHTML = '<tr><td colspan="8" class="body-secondary" style="text-align:center;padding:24px;">' +
+        "ยังไม่มีเอกสารรอตรวจสอบ — อัปโหลดเอกสารรายงานผู้ป่วยด้านบน แล้วผลการอ่านจะขึ้นที่ตารางนี้</td></tr>";
+    }
 
     CASES.forEach(function (c) {
       var confirmed = c.status === "confirmed";
