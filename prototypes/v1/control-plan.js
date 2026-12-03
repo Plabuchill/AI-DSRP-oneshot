@@ -241,9 +241,10 @@
   // number fields instead of the generic "ที่อยู่ (บ้าน)" label; work
   // locations still describe the editable "name" field.
   function locDescriptor(loc) {
-    return loc.type === "home"
+    var where = loc.type === "home"
       ? ("ที่อยู่: " + loc.address + (loc.houseNo ? " เลขที่ " + loc.houseNo : ""))
       : ("ที่ทำงาน/เรียน: " + loc.name);
+    return (loc.community ? "ชุมชน" + loc.community + " · " : "") + where;
   }
 
   /* ---------------------------------------------------------
@@ -836,7 +837,11 @@
       return '<option value="' + opt.value + '"' + (opt.value === fuelType ? " selected" : "") + '>' + escapeHtml(opt.label) + '</option>';
     }).join("");
 
-    var fieldsHtml = loc.type === "home"
+    var communityHtml =
+      '<div class="area-select-field-row"><span class="area-select-field-label">' +
+        (loc.type === "home" ? "ชุมชน (ที่อยู่)" : "ชุมชน (ที่ทำงาน)") +
+        ' <strong>' + escapeHtml(loc.community || "— ไม่ระบุ —") + "</strong></span></div>";
+    var fieldsHtml = communityHtml + (loc.type === "home"
       ? (
           '<div class="area-select-field-row">' +
             '<label class="area-select-field-label">ที่อยู่' +
@@ -853,7 +858,7 @@
               '<input type="text" class="input-inline" data-area-id="' + area.id + '" data-loc-type="work" data-field="name" value="' + escapeHtml(loc.name) + '" aria-label="สถานที่ทำงาน/เรียน &mdash; ' + escapeHtml(area.patientName) + '">' +
             '</label>' +
           '</div>'
-        );
+        ));
 
     return (
       '<div class="area-select-fields">' +
@@ -886,13 +891,13 @@
     var tabWorkClass = "btn btn-sm loc-tab-btn " + (workActive ? "btn-primary" : "btn-outline");
 
     var orderedActiveTypes = LOC_TYPE_ORDER.filter(function (t) { return activeTypes.indexOf(t) !== -1; });
-    var showSubHeadings = orderedActiveTypes.length > 1;
-    var subHeadingText = { home: "ชุมชน (ที่อยู่)", work: "ชุมชน (ที่ทำงาน)" };
+    var showSubHeadings = true; // แยกแต่ละจุดออกจากกันชัดเจน (ชุมชน + ที่อยู่ ของจุดนั้น)
+    var subHeadingText = { home: "ที่อยู่ (บ้าน)", work: "ที่ทำงาน/เรียน" };
 
-    var fieldSectionsHtml = orderedActiveTypes.map(function (locType) {
+    var fieldSectionsHtml = orderedActiveTypes.map(function (locType, idx) {
       var loc = findLocation(area.id, locType);
       var headingHtml = showSubHeadings
-        ? '<div class="area-select-subheading">' + escapeHtml(subHeadingText[locType]) + '</div>'
+        ? '<div class="area-select-subheading">จุดที่ ' + (idx + 1) + " — " + escapeHtml(subHeadingText[locType]) + '</div>'
         : "";
       return headingHtml + buildAreaFieldsHtml(area, loc);
     }).join("");
@@ -906,6 +911,7 @@
           ICON_FILE + "ไฟล์ต้นฉบับ" + '</a>'
       : '<span class="body-secondary">' + escapeHtml(area.caseId) + '</span>';
     var hasWork = !!findLocation(area.id, "work");
+    var hasHome = !!findLocation(area.id, "home");
 
     return (
       '<div class="area-select-group">' +
@@ -918,7 +924,9 @@
         '</div>' +
         '<div class="area-select-group-meta">' + escapeHtml(area.name) + ' &middot; ' + escapeHtml(area.clusterRef) + '</div>' +
         '<div class="loc-tab-group" role="group" aria-label="เลือกสถานที่ควบคุมโรคของ ' + escapeHtml(area.patientName) + ' (เลือกได้มากกว่า 1 แห่ง)">' +
-          '<button type="button" class="' + tabHomeClass + '" data-area-id="' + area.id + '" data-loc-type="home" aria-pressed="' + homeActive + '">ชุมชน (ที่อยู่)</button>' +
+          (hasHome
+            ? '<button type="button" class="' + tabHomeClass + '" data-area-id="' + area.id + '" data-loc-type="home" aria-pressed="' + homeActive + '">ชุมชน (ที่อยู่)</button>'
+            : '<button type="button" class="btn btn-sm btn-outline" disabled title="ชุมชน (ที่อยู่) อยู่นอกพื้นที่ — ใช้จุดที่ทำงานแทน">ชุมชน (ที่อยู่) — นอกพื้นที่</button>') +
           (hasWork
             ? '<button type="button" class="' + tabWorkClass + '" data-area-id="' + area.id + '" data-loc-type="work" aria-pressed="' + workActive + '">ชุมชน (ที่ทำงาน)</button>'
             : '<button type="button" class="btn btn-sm btn-outline" disabled title="ทะเบียนยังไม่มีสถานที่ทำงาน/เรียนของเคสนี้">ชุมชน (ที่ทำงาน)</button>') +
@@ -1547,6 +1555,13 @@
         sourceFile: c.caseId, sourceUrl: /^https:\/\//.test(c.fileUrl) ? c.fileUrl : "",
         locations: locations
       };
+    });
+
+    // ชุมชนของแต่ละจุด (ที่อยู่ / ที่ทำงาน) — แสดงคู่กับที่อยู่ในทุกแถบ/ตาราง
+    AREAS.forEach(function (area) {
+      area.locations.forEach(function (loc) {
+        loc.community = communityOfLocation(area, loc) || (loc.type === "home" ? area.community : area.workCommunity) || "";
+      });
     });
 
     activeLocTypesByAreaId = {}; radiusByKey = {}; fuelTypeByKey = {}; workplanEntryByKey = {}; sprayDoneByKey = {};
