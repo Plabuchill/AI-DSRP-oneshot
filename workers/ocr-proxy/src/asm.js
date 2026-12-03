@@ -84,13 +84,21 @@ export function buildNewCaseMessage(community, today) {
   ].join("\n");
 }
 
-export function buildAsmMessage(entry, round, today) {
+// เวลาพ่นของรอบ — จากแผนปฏิบัติงานที่ยืนยันแล้ว (/asm/confirm-plan) ไม่งั้นใช้เวลานัดใน Control Plan (เฉพาะรอบที่นัดไว้)
+export function sprayTime(entry, round) {
+  if (entry.times && entry.times[round]) return entry.times[round];
+  return String(round) === entry.dayOffset && entry.time ? entry.time : "";
+}
+
+// update = ส่งแก้ไขหลังยืนยันแผน (วัน/เวลาเปลี่ยนจากที่แจ้งไปแล้ว)
+export function buildAsmMessage(entry, round, today, update) {
   const date = sprayDate(entry, round);
   const moved = entry.dates && entry.dates[round] ? " (เลื่อนจากกำหนดเดิม " + thaiDate(addDays(entry.foundDate, round)) + ")" : "";
   const rel = date === today ? "วันนี้ " : date === addDays(today, 1) ? "พรุ่งนี้ " : "";
-  const time = String(round) === entry.dayOffset && entry.time ? " เวลา " + entry.time + " น." : "";
+  const t = sprayTime(entry, round);
+  const time = t ? " เวลา " + t + " น." : "";
   const lines = [
-    "📢 แจ้งกำหนดพ่นสารเคมีกำจัดยุงลาย",
+    update ? "🔄 แก้ไขกำหนดพ่นสารเคมีกำจัดยุงลาย (แทนข้อความก่อนหน้า)" : "📢 แจ้งกำหนดพ่นสารเคมีกำจัดยุงลาย",
     "ชุมชน: " + (entry.community || "-"),
     "รอบ: " + roundLabel(round),
     "วันที่: " + rel + thaiDate(date) + (time || " (ทีมพ่นจะแจ้งเวลาอีกครั้ง)") + moved,
@@ -123,13 +131,16 @@ async function listEntries(env) {
 // แจ้งแล้วนับต่อ "รอบ + วันพ่น" — ถ้าเลื่อนวันพ่น รอบนั้นจะถูกแจ้งใหม่ตามวันใหม่
 function sentKey(entry, round) { return round + "@" + sprayDate(entry, round); }
 
-async function sendRound(env, entry, round, today) {
+async function sendRound(env, entry, round, today, update) {
   if (!entry.community) throw new Error("ไม่ทราบชุมชนของจุดพ่นนี้ (กรอกช่อง \"ชุมชน (ที่อยู่)\" ของเคสในทะเบียน)");
   const groupId = await env.LINE_GROUPS.get("community:" + entry.community);
   if (!groupId) throw new Error("ชุมชน" + entry.community + " ยังไม่ได้ผูกกลุ่ม LINE ของ อสม. (พิมพ์ \"ผูกชุมชน " + entry.community + "\" ในกลุ่ม)");
-  await lineApi(env, "push", { to: groupId, messages: [{ type: "text", text: buildAsmMessage(entry, round, today) }] });
+  await lineApi(env, "push", { to: groupId, messages: [{ type: "text", text: buildAsmMessage(entry, round, today, update) }] });
   entry.sent = entry.sent || {};
   entry.sent[sentKey(entry, round)] = new Date().toISOString();
+  // จำวัน/เวลาที่แจ้งไป — ยืนยันแผนภายหลังแล้ววัน/เวลาเปลี่ยน จะส่งข้อความแก้ไขให้
+  entry.notified = entry.notified || {};
+  entry.notified[round] = { date: sprayDate(entry, round), time: sprayTime(entry, round) };
   await env.LINE_GROUPS.put("asm:" + entry.planKey, JSON.stringify(entry));
 }
 
@@ -144,7 +155,7 @@ function roundsOf(entry, today, bound) {
     else if (date < today) status = "past";
     else if (!entry.community || !bound) status = "unbound";
     else status = "pending";
-    return { round: r, date: date, defaultDate: addDays(entry.foundDate, r), moved: !!(entry.dates && entry.dates[r]),
+    return { round: r, date: date, time: sprayTime(entry, r), defaultDate: addDays(entry.foundDate, r), moved: !!(entry.dates && entry.dates[r]),
       notifyOn: addDays(date, -1), status: status, sentAt: sentAt || "" };
   });
 }
@@ -160,6 +171,8 @@ export async function handleAsmApi(path, body, env) {
       const old = await env.LINE_GROUPS.get("asm:" + e.planKey, "json");
       e.sent = old && old.sent ? old.sent : {};
       if (old && old.dates && old.foundDate === e.foundDate) e.dates = old.dates; // คงวันที่เลื่อนไว้ ถ้าวันพบเคสไม่เปลี่ยน
+      if (old && old.times && old.foundDate === e.foundDate) e.times = old.times; // เวลาจากแผนที่ยืนยันแล้ว
+      if (old && old.notified) e.notified = old.notified;
       if (old && JSON.stringify(old) === JSON.stringify(e)) continue; // ไม่เขียนซ้ำ (ประหยัดโควตาเขียน KV)
       await env.LINE_GROUPS.put("asm:" + e.planKey, JSON.stringify(e));
       saved++;
@@ -236,6 +249,43 @@ export async function handleAsmApi(path, body, env) {
     if (!Object.keys(entry.dates).length) delete entry.dates;
     await env.LINE_GROUPS.put("asm:" + planKey, JSON.stringify(entry));
     return { status: 200, body: { ok: true, date: sprayDate(entry, round), dates: entry.dates || {} } };
+  }
+
+  // ยืนยันแผนปฏิบัติงาน (หน้า Control Plan) — items: [{ planKey, round: 1|7, date: "YYYY-MM-DD", time: "HH:MM" }]
+  // ตั้งวัน/เวลาพ่นของรอบตามแผน รอบที่แจ้ง อสม. ไปแล้วแต่วัน/เวลาไม่ตรงกับแผน -> ส่งข้อความแก้ไขทันที
+  // รอบที่ยังไม่แจ้ง -> ส่งตามปกติ 16:00 น. วันก่อนพ่น (ด้วยวัน/เวลาใหม่)
+  if (path === "/asm/confirm-plan") {
+    let updated = 0, resent = 0;
+    const errors = [];
+    for (const it of (Array.isArray(body.items) ? body.items : []).slice(0, 300)) {
+      const planKey = text(it.planKey, 80);
+      const round = parseInt(it.round, 10);
+      const date = text(it.date, 10);
+      const time = /^\d{2}:\d{2}$/.test(String(it.time || "")) ? it.time : "";
+      if (!planKey || ROUNDS.indexOf(round) === -1 || !/^\d{4}-\d{2}-\d{2}$/.test(date)) continue;
+      const e = await env.LINE_GROUPS.get("asm:" + planKey, "json");
+      if (!e) { errors.push(planKey + ": ไม่พบในคิว (เปิดหน้า Control Plan ให้ส่งตารางก่อน)"); continue; }
+      const prevNotified = (e.notified && e.notified[round]) ||
+        (e.sent && e.sent[sentKey(e, round)] ? { date: sprayDate(e, round), time: sprayTime(e, round) } : null);
+      e.dates = e.dates || {};
+      if (date === addDays(e.foundDate, round)) delete e.dates[round]; else e.dates[round] = date;
+      if (!Object.keys(e.dates).length) delete e.dates;
+      e.times = e.times || {};
+      if (time) e.times[round] = time; else delete e.times[round];
+      if (!Object.keys(e.times).length) delete e.times;
+      await env.LINE_GROUPS.put("asm:" + planKey, JSON.stringify(e));
+      updated++;
+      const changed = prevNotified && (prevNotified.date !== sprayDate(e, round) || prevNotified.time !== sprayTime(e, round));
+      if (changed && !e.done[round] && sprayDate(e, round) >= today) {
+        try {
+          await sendRound(env, e, round, today, true);
+          resent++;
+        } catch (err) {
+          errors.push((e.community ? "ชุมชน" + e.community : planKey) + ": " + err.message);
+        }
+      }
+    }
+    return { status: 200, body: { ok: true, updated: updated, resent: resent, errors: errors } };
   }
 
   if (path === "/asm/send") {

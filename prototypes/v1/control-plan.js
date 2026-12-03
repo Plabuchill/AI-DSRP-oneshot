@@ -1163,6 +1163,7 @@
           community: communityOfLocation(poolItem.area, poolItem.loc) || poolItem.area.community || "",
           place: poolItem.loc.type === "home" ? (poolItem.loc.address || "") : (poolItem.loc.name || ""),
           round: WP_ROUNDS.indexOf(r) + 1,
+          planKey: planKey, day: r, inAsmQueue: ASM_SPRAY_DISEASES.indexOf(poolItem.area.diseaseId) !== -1,
           asm: !!asmSentByPlanRound[planKey + "|" + r],
           comm: false,
           diesel: WP_DEFAULT_MATERIALS.diesel, gas: WP_DEFAULT_MATERIALS.gas, chem: WP_DEFAULT_MATERIALS.chem
@@ -1285,9 +1286,28 @@
     setTimeout(function () { w.print(); }, 300);
   }
 
+  // "11.00 น." / "11:00" / "9.30" -> "11:00" (ไม่ใช่เวลา -> "")
+  function wpParseTime(text) {
+    var m = String(text || "").match(/(\d{1,2})\s*[.:]\s*(\d{2})/);
+    if (!m || parseInt(m[1], 10) > 23 || parseInt(m[2], 10) > 59) return "";
+    return pad2(parseInt(m[1], 10)) + ":" + m[2];
+  }
+
+  // ยืนยันแผน -> คิวแจ้ง อสม. ใช้วัน/เวลาตามแผนนี้ (asm-sync.js -> Worker /asm/confirm-plan)
+  // รอบที่แจ้ง อสม. ไปแล้วแต่วัน/เวลาเปลี่ยน Worker ส่งข้อความแก้ไขทันที รอบที่ยังไม่แจ้งส่ง 16:00 น. วันก่อนพ่นตามเดิม
   function confirmWorkplan() {
     if (!wpSheets.length) return;
     els.workplanStatus.innerHTML = '<span class="badge badge-confirmed">' + ICON_CHECK + "ยืนยันใช้แผนนี้แล้ว &middot; " + formatThaiDateTime(new Date()) + "</span>";
+    var items = [];
+    wpSheets.forEach(function (sh) {
+      sh.rows.forEach(function (row) {
+        if (row.inAsmQueue) items.push({ planKey: row.planKey, round: row.day, date: ymd(wpDate), time: wpParseTime(row.time) });
+      });
+    });
+    if (items.length) {
+      els.workplanStatus.insertAdjacentHTML("beforeend", ' <span class="body-secondary" id="workplan-asm-status">กำลังอัปเดตคิวแจ้ง อสม....</span>');
+      document.dispatchEvent(new CustomEvent("aidsrp:asm-confirm-plan", { detail: { items: items } }));
+    }
 
     // รอบ 20: once the workplan is confirmed, carry the user straight on
     // to the next step (drafting the fuel/chemical approval request)
@@ -1658,6 +1678,20 @@
     var d = e.detail || {};
     if (String(d.requestId || "").indexOf("plan:") !== 0) return;
     setPlanSaveStatus(d.ok ? "บันทึกแผนลงชีตแล้ว " + formatThaiDateTime(new Date()) : "บันทึกแผนลงชีตไม่สำเร็จ: " + (d.error || ""), !d.ok);
+  });
+  document.addEventListener("aidsrp:asm-plan-confirmed", function (e) {
+    var d = e.detail || {};
+    var el = document.getElementById("workplan-asm-status");
+    if (!el) return;
+    if (!d.ok) {
+      el.className = "upload-ocr-status-error";
+      el.textContent = "อัปเดตคิวแจ้ง อสม. ไม่สำเร็จ: " + (d.error || "");
+      return;
+    }
+    el.className = (d.errors && d.errors.length) ? "upload-ocr-status-error" : "body-secondary";
+    el.textContent = "อัปเดตวัน/เวลาในคิวแจ้ง อสม. " + d.updated + " จุด" +
+      (d.resent ? " · ส่งข้อความแก้ไขเวลาให้กลุ่ม อสม. " + d.resent + " จุด" : "") +
+      (d.errors && d.errors.length ? " · ไม่สำเร็จ: " + d.errors.join("; ") : "");
   });
   document.addEventListener("aidsrp:asm-queue", function (e) {
     var d = e.detail || {};

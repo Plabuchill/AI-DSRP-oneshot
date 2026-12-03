@@ -66,7 +66,7 @@ function roundCell(row, r) {
   const canEdit = r.status !== "done";
   return '<td><div class="geo-cell">' +
     (editing[key] ? dateEditorHtml(row, r) :
-      "<span>พ่น " + esc(thaiDate(r.date)) + "</span>" +
+      "<span>พ่น " + esc(thaiDate(r.date)) + (r.time ? " " + esc(r.time) + " น." : "") + "</span>" +
       (r.moved ? '<span class="cell-secondary">เลื่อนจากเดิม ' + esc(thaiDate(r.defaultDate)) + "</span>" : "") +
       (canEdit ? '<span class="geo-cell-actions">' +
         '<button type="button" class="btn btn-outline btn-sm btn-asm-date-edit" data-plan="' + esc(row.planKey) + '" data-round="' + r.round + '">แก้วันที่</button>' +

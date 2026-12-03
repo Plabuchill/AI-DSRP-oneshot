@@ -4,6 +4,7 @@
 //   "aidsrp:asm-dates-request" { planKeys }          -> ขอวันพ่นที่ถูกเลื่อน -> "aidsrp:asm-dates" { ok, dates, error }
 //   "aidsrp:asm-reschedule" { planKey, round, date } -> เลื่อน/คืนวันพ่น   -> "aidsrp:asm-rescheduled" { ok, planKey, dates, error }
 //   (หลังขอวันพ่น ส่ง "aidsrp:asm-queue" { ok, rows } ตามมาด้วย — ใช้ติ๊ก ปร.อสม. ในร่างแผนปฏิบัติงาน)
+//   "aidsrp:asm-confirm-plan" { items }              -> ยืนยันแผนปฏิบัติงาน -> "aidsrp:asm-plan-confirmed" { ok, updated, resent, errors }
 // วันพ่นที่เลื่อนเก็บที่ Worker ที่เดียว — หน้า ASM Coordination แก้ได้เหมือนกัน
 // ส่งแค่ชุมชน/วันพบเคส/รอบพ่น/เวลา/รัศมี/จุดศูนย์กลาง — ไม่มีชื่อผู้ป่วย/โรค/ที่อยู่
 
@@ -53,5 +54,17 @@ document.addEventListener("aidsrp:asm-reschedule", async function (e) {
     emit("aidsrp:asm-rescheduled", { ok: true, planKey: d.planKey, round: d.round, date: r.date, dates: r.dates || {} });
   } catch (err) {
     emit("aidsrp:asm-rescheduled", { ok: false, planKey: d.planKey, round: d.round, error: err.message });
+  }
+});
+
+// ยืนยันแผนปฏิบัติงาน: คิวแจ้ง อสม. ใช้วัน/เวลาตามแผน (รอบที่แจ้งไปแล้วแต่เปลี่ยน -> Worker ส่งข้อความแก้ไข)
+document.addEventListener("aidsrp:asm-confirm-plan", async function (e) {
+  const d = e.detail || {};
+  await scheduleDone;
+  try {
+    const r = await callWorker("/asm/confirm-plan", { items: d.items || [] });
+    emit("aidsrp:asm-plan-confirmed", { ok: true, updated: r.updated, resent: r.resent, errors: r.errors || [] });
+  } catch (err) {
+    emit("aidsrp:asm-plan-confirmed", { ok: false, error: err.message });
   }
 });
