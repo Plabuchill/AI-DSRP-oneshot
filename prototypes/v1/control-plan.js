@@ -367,7 +367,7 @@
      --------------------------------------------------------- */
   var HOUR_OPTIONS = [];
   for (var _h = 0; _h < 24; _h++) HOUR_OPTIONS.push(pad2(_h));
-  var MINUTE_OPTIONS = ["00", "15", "30", "45"];
+  var MINUTE_OPTIONS = ["00", "05", "10", "15", "20", "25", "30", "35", "40", "45", "50", "55"];
 
   /* ---------------------------------------------------------
      วัน/เดือน/ปี พ.ศ. <select> option lists for the workplan due-date
@@ -584,7 +584,8 @@
     var hourOptionsHtml = HOUR_OPTIONS.map(function (h) {
       return '<option value="' + h + '"' + (h === entry.hour ? " selected" : "") + '>' + h + '</option>';
     }).join("");
-    var minuteOptionsHtml = MINUTE_OPTIONS.map(function (m) {
+    var minuteList = MINUTE_OPTIONS.indexOf(entry.minute) === -1 ? MINUTE_OPTIONS.concat([entry.minute]).sort() : MINUTE_OPTIONS;
+    var minuteOptionsHtml = minuteList.map(function (m) {
       return '<option value="' + m + '"' + (m === entry.minute ? " selected" : "") + '>' + m + '</option>';
     }).join("");
 
@@ -1143,7 +1144,7 @@
           community: communityOfLocation(poolItem.area, poolItem.loc) || poolItem.area.community || "",
           place: poolItem.loc.type === "home" ? (poolItem.loc.address || "") : (poolItem.loc.name || ""),
           round: WP_ROUNDS.indexOf(r) + 1,
-          planKey: planKey, day: r, inAsmQueue: ASM_SPRAY_DISEASES.indexOf(poolItem.area.diseaseId) !== -1,
+          planKey: planKey, day: r, inAsmQueue: ASM_SPRAY_DISEASES.indexOf(poolItem.area.diseaseId) !== -1, key: poolItem.key,
           asm: !!asmSentByPlanRound[planKey + "|" + r],
           comm: false,
           diesel: WP_DEFAULT_MATERIALS.diesel, gas: WP_DEFAULT_MATERIALS.gas, chem: WP_DEFAULT_MATERIALS.chem
@@ -1486,7 +1487,28 @@
       }
     });
     els.workplanSheets.addEventListener("change", function (e) {
-      if (e.target.classList.contains("wp-check")) e.target.dispatchEvent(new Event("input", { bubbles: true }));
+      if (e.target.classList.contains("wp-check")) { e.target.dispatchEvent(new Event("input", { bubbles: true })); return; }
+      if (e.target.getAttribute("data-field") !== "time") return;
+      var sh = wpSheets[parseInt(e.target.getAttribute("data-sheet"), 10)];
+      var row = sh && sh.rows[parseInt(e.target.getAttribute("data-row"), 10)];
+      if (!row) return;
+      var hm = wpParseTime(e.target.value);
+      if (!hm) {
+        els.workplanStatus.textContent = "เวลาไม่ถูกต้อง — พิมพ์แบบ 9.30 หรือ 09:30";
+        return;
+      }
+      row.time = hm.replace(":", ".") + " น.";
+      row.sortTime = hm.replace(":", "");
+      var entry = workplanEntryByKey[row.key];
+      if (entry) {
+        entry.hour = hm.slice(0, 2);
+        entry.minute = hm.slice(3, 5);
+        schedulePersist(parseInt(row.key, 10));
+      }
+      sh.rows.sort(function (x, y) { return x.sortTime.localeCompare(y.sortTime); });
+      els.workplanStatus.textContent = "";
+      renderWorkplanSheets();
+      renderWorkplanSchedule();
     });
   }
 
