@@ -1288,7 +1288,8 @@
     wpSheets.forEach(function (sh) { sh.rows.forEach(function (row) { if (row.key) confirmedAreaIds[parseInt(row.key, 10)] = true; }); });
     Object.keys(confirmedAreaIds).forEach(function (id) { persistArea(parseInt(id, 10)); });
     els.btnGenerateApproval.disabled = false;
-    els.workplanStatus.innerHTML = '<span class="badge badge-confirmed">' + ICON_CHECK + "ยืนยันใช้แผนนี้แล้ว &middot; " + formatThaiDateTime(new Date()) + "</span>";
+    els.workplanStatus.innerHTML = '<span class="badge badge-confirmed">' + ICON_CHECK + "ยืนยันใช้แผนนี้แล้ว &middot; " + formatThaiDateTime(new Date()) + "</span>" +
+      ' <a class="btn btn-outline btn-sm" href="field-tracking.html?date=' + ymd(wpDate) + '">ติดตามทีมพ่นวันที่ ' + escapeHtml(formatThaiDate(wpDate)) + ' (Field Tracking) →</a>';
     var items = [];
     wpSheets.forEach(function (sh) {
       sh.rows.forEach(function (row) {

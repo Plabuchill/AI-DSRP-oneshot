@@ -1,7 +1,8 @@
 /* =========================================================
    AI Disease Surveillance & Response Platform
    Field Tracking — ติดตามทีมพ่นจากแผนปฏิบัติงานที่ยืนยันแล้ว (ข้อมูลจริงจาก Google Sheet ผ่าน sheet-cases.js)
-   + ตรวจสอบภาพถ่ายภาคสนามด้วย AI Vision (ยังเป็นข้อมูลจำลอง — FEAT-CONTROL-05 Phase 3)
+   + ตรวจสอบภาพถ่ายภาคสนามด้วย AI Vision (ยังไม่เปิดใช้ — FEAT-CONTROL-05 Phase 3, ล้างข้อมูลจำลองแล้ว)
+   เปิดจากหน้า Control Plan หลังยืนยันแผนได้ด้วย ?date=YYYY-MM-DD
    ========================================================= */
 (function () {
   "use strict";
@@ -38,16 +39,8 @@
      2 fail, matching BUILD-PLAN.md assumption ("รูปเป็น placeholder
      icon ไม่ใช่ไฟล์รูปจริง").
      --------------------------------------------------------- */
-  var PHOTOS = [
-    { id: 1, team: "ทีมพ่น 1", timeLabel: "20 ส.ค. 2569, 09:15 น.", area: "ต.หนองบัว หมู่ 4 บ้านโนนสวรรค์", locationMatch: true, timeMatch: true, manualChecked: false },
-    { id: 2, team: "ทีมพ่น 1", timeLabel: "20 ส.ค. 2569, 09:42 น.", area: "ต.หนองบัว หมู่ 4 บ้านโนนสวรรค์", locationMatch: true, timeMatch: true, manualChecked: false },
-    { id: 3, team: "ทีมพ่น 2", timeLabel: "20 ส.ค. 2569, 10:05 น.", area: "ต.หนองบัว หมู่ 5 บ้านหนองบัวพัฒนา", locationMatch: false, locationNote: "พิกัดภาพห่างจากขอบเขตพื้นที่ที่วางแผน ~850 เมตร", timeMatch: true, manualChecked: false },
-    { id: 4, team: "ทีมพ่น 3", timeLabel: "19 ส.ค. 2569, 14:20 น.", area: "ต.บ้านเป็ด หมู่ 3 บ้านเป็ดใหม่", locationMatch: true, timeMatch: true, manualChecked: false },
-    { id: 5, team: "ทีมพ่น 3", timeLabel: "19 ส.ค. 2569, 14:55 น.", area: "ต.บ้านเป็ด หมู่ 3 บ้านเป็ดใหม่", locationMatch: true, timeMatch: true, manualChecked: false },
-    { id: 6, team: "ทีมพ่น 4", timeLabel: "20 ส.ค. 2569, 08:50 น.", area: "ต.เกาะแก้ว หมู่ 5 บ้านหาดทราย", locationMatch: true, timeMatch: false, timeNote: "ถ่ายก่อนเวลาปฏิบัติงานที่แจ้งไว้ประมาณ 40 นาที", manualChecked: false },
-    { id: 7, team: "ทีมพ่น 4", timeLabel: "20 ส.ค. 2569, 09:30 น.", area: "ต.เกาะแก้ว หมู่ 5 บ้านหาดทราย", locationMatch: true, timeMatch: true, manualChecked: false },
-    { id: 8, team: "ทีมพ่น 2", timeLabel: "20 ส.ค. 2569, 10:30 น.", area: "ต.หนองบัว หมู่ 5 บ้านหนองบัวพัฒนา", locationMatch: true, timeMatch: true, manualChecked: false }
-  ];
+  // ภาพถ่ายภาคสนาม — ยังไม่มีการรับรูปจริง (FEAT-CONTROL-05 Phase 3) จึงเริ่มว่าง (ล้างข้อมูลจำลองเดิม 2026-12-08)
+  var PHOTOS = [];
 
   function getPhotoById(id) {
     for (var i = 0; i < PHOTOS.length; i++) {
@@ -65,9 +58,9 @@
      ไม่ใช่ตำแหน่ง GPS สด — เป็นสถานะที่ทีม/เจ้าหน้าที่กดอัปเดต
      --------------------------------------------------------- */
   var STATUS_LABEL = { not_arrived: "ยังไม่ถึงพื้นที่", spraying: "กำลังพ่น", done: "พ่นแล้ว" };
-  var STATUS_BADGE_CLASS = { not_arrived: "badge-neutral", spraying: "badge-inprogress", done: "badge-success" };
+  var STATUS_BADGE_CLASS = { not_arrived: "badge-neutral ft-red", spraying: "badge-inprogress ft-yellow", done: "badge-success ft-green" }; // จุดสีตรงกับหมุดบนแผนที่
   var STATUS_TO_SHEET = { not_arrived: "", spraying: "กำลังพ่น", done: "Y" };
-  var PIN_COLORS = { not_arrived: "#B3A996", spraying: "#C9A66B", done: "#6B8E5A" };
+  var PIN_COLORS = { not_arrived: "#D93636", spraying: "#F2C230", done: "#2E9E4F" }; // แดง ยังไม่ถึง · เหลือง กำลังพ่น · เขียว พ่นแล้ว
   var ROUNDS = [1, 7]; // รอบที่ 1 = Day 1, รอบที่ 2 = Day 7
 
   var live = { detail: null, dates: {}, points: [], day: null, error: "" };
@@ -230,7 +223,12 @@
 
   function renderPhotoGrid() {
     var failCount = PHOTOS.filter(function (p) { return !p.locationMatch || !p.timeMatch; }).length;
-    els.photoGridSubtitle.textContent = "(ข้อมูลจำลอง) " + PHOTOS.length + " รูป · ผ่านการตรวจสอบอัตโนมัติ " + (PHOTOS.length - failCount) + " รูป · ต้องตรวจสอบเพิ่มเติม " + failCount + " รูป";
+    if (!PHOTOS.length) {
+      els.photoGridSubtitle.textContent = "ยังไม่มีรูปถ่าย";
+      els.photoGrid.innerHTML = '<p class="body-secondary">ยังไม่มีรูปถ่ายภาคสนาม — การรับรูปจากทีมพ่นและตรวจด้วย AI Vision ยังไม่เปิดใช้ (Phase 3)</p>';
+      return;
+    }
+    els.photoGridSubtitle.textContent = PHOTOS.length + " รูป · ผ่านการตรวจสอบอัตโนมัติ " + (PHOTOS.length - failCount) + " รูป · ต้องตรวจสอบเพิ่มเติม " + failCount + " รูป";
 
     els.photoGrid.innerHTML = "";
     PHOTOS.forEach(function (p) {
@@ -323,7 +321,8 @@
   }
 
   function init() {
-    live.day = startOfDay(new Date());
+    var qd = new URLSearchParams(location.search).get("date");
+    live.day = /^\d{4}-\d{2}-\d{2}$/.test(qd || "") ? parseYmd(qd) : startOfDay(new Date());
     els.dayInput.value = ymd(live.day);
     if (window.AidsrpCases && window.AidsrpCases.last) { live.detail = window.AidsrpCases.last; live.error = live.detail.error || ""; }
     renderLive();

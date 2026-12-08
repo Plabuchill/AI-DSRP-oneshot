@@ -1951,9 +1951,9 @@ main.content-wrap {
    Tracking map pin status tones (reuses .pin-dot base from
    case-intake.js spot map)
    --------------------------------------------------------- */
-.pin-dot.pin-not-arrived { background: var(--color-text-disabled); }
-.pin-dot.pin-spraying { background: var(--color-accent); }
-.pin-dot.pin-done { background: var(--color-success); }
+.pin-dot.pin-not-arrived { background: #D93636; } /* แดง = ยังไม่ถึงพื้นที่ (Field Tracking) */
+.pin-dot.pin-spraying { background: #F2C230; } /* เหลือง = กำลังพ่น */
+.pin-dot.pin-done { background: #2E9E4F; } /* เขียว = พ่นแล้ว */
 
 @keyframes teamPinMove {
   from { opacity: 0.35; }
@@ -2832,3 +2832,8 @@ main.content-wrap {
 
 /* Control Plan — การ์ดจุดที่ไม่ได้ใช้ในแผน (2026-12-03) */
 .area-select-group-off { opacity: 0.65; }
+
+/* Field Tracking — จุดสีสถานะในรายการตรงกับหมุดบนแผนที่ (แดง ยังไม่ถึง · เหลือง กำลังพ่น · เขียว พ่นแล้ว) */
+.badge.ft-red::before { background: #D93636; }
+.badge.ft-yellow::before { background: #F2C230; }
+.badge.ft-green::before { background: #2E9E4F; }
