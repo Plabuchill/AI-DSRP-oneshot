@@ -98,6 +98,7 @@ function doPost(e) {
     if (body.action === "state.list") return json_({ ok: true, tabs: listStateTabs_(body.tabs || []) });
     if (body.action === "state.upsert") return json_(upsertState_(body.tab, body.records || [], user.email || ""));
     if (body.action === "upsert") return json_(upsertRow_(body.record || {}, user.email || "", body.file, body.overwrite === true));
+    if (body.action === "photo.save") return json_(savePhoto_(body.record || {}, body.file, user.email || ""));
     return json_({ ok: false, error: "action ไม่ถูกต้อง" });
   } catch (err) {
     return json_({ ok: false, error: "เกิดข้อผิดพลาดในสคริปต์: " + err.message });
@@ -259,8 +260,47 @@ var STATE_TABS = {
       ["place", "ที่อยู่/สถานที่"], ["active", "ใช้ในแผน"], ["radius", "รัศมี (ม.)"], ["fuelType", "ชนิดน้ำมัน/น้ำยา"],
       ["team", "ทีมพ่น"], ["dayOffset", "นัดพ่น (Day)"], ["time", "เวลา"], ["day0Done", "พ่นแล้ว Day 0"],
       ["day1Done", "พ่นแล้ว Day 1"], ["day7Done", "พ่นแล้ว Day 7"], ["updatedBy", "แก้ไขโดย"], ["updatedAt", "แก้ไขเมื่อ"]]
+  },
+  // รูปยืนยันการพ่นจากหน้า Field Tracking (ถ่ายจากมือถือ พร้อมพิกัด GPS/เวลาตอนถ่าย) — 1 แถวต่อรูป
+  fieldPhotos: {
+    name: "รูปภาคสนาม", key: "photoId",
+    columns: [["photoId", "Photo ID"], ["planKey", "Plan Key"], ["round", "รอบ (Day)"], ["team", "ทีมพ่น"],
+      ["sprayDate", "วันพ่นตามแผน"], ["planTime", "เวลานัด"], ["takenAt", "ถ่ายเมื่อ"],
+      ["lat", "ละติจูดที่ถ่าย"], ["lng", "ลองจิจูดที่ถ่าย"], ["accuracyM", "ความแม่นยำ GPS (ม.)"],
+      ["distanceM", "ห่างจากจุดพ่น (ม.)"], ["locationOk", "พิกัดตรง"], ["timeOk", "เวลาตรง"], ["note", "หมายเหตุ"],
+      ["fileUrl", "ลิงก์รูป (Drive)"], ["fileId", "File ID"], ["checked", "ตรวจสอบด้วยมือแล้ว"],
+      ["updatedBy", "บันทึก/ตรวจโดย"], ["updatedAt", "บันทึก/ตรวจเมื่อ"]]
   }
 };
+
+var PHOTO_FOLDER_NAME = "AI-DSRP รูปภาคสนาม";
+
+// โฟลเดอร์รูปภาคสนามใน Drive ของเจ้าของสคริปต์ — สร้างครั้งแรกแล้วจำ id ไว้
+function getPhotoFolder_() {
+  var props = PropertiesService.getScriptProperties();
+  var id = props.getProperty("PHOTO_FOLDER_ID");
+  if (id) {
+    try { return DriveApp.getFolderById(id); } catch (e) { /* ถูกลบ -> สร้างใหม่ */ }
+  }
+  var folder = DriveApp.createFolder(PHOTO_FOLDER_NAME);
+  props.setProperty("PHOTO_FOLDER_ID", folder.getId());
+  return folder;
+}
+
+// บันทึกรูปภาคสนาม: ไฟล์ลง Drive + แถวในแท็บ "รูปภาคสนาม" (ผลตรวจพิกัด/เวลาคำนวณมาจากหน้าเว็บ)
+function savePhoto_(record, file, email) {
+  if (!record || !record.photoId) return { ok: false, error: "ไม่มี Photo ID" };
+  if (!file || !file.data) return { ok: false, error: "ไม่มีไฟล์รูป" };
+  if (["image/jpeg", "image/png"].indexOf(file.mimeType) === -1) return { ok: false, error: "รองรับเฉพาะรูป JPEG/PNG" };
+  var ext = file.mimeType === "image/png" ? ".png" : ".jpg";
+  var blob = Utilities.newBlob(Utilities.base64Decode(file.data), file.mimeType, String(record.photoId).replace(/[:\\/]/g, "_") + ext);
+  var f = getPhotoFolder_().createFile(blob);
+  record.fileUrl = f.getUrl();
+  record.fileId = f.getId();
+  var r = upsertState_("fieldPhotos", [record], email);
+  if (!r.ok) return r;
+  return { ok: true, photoId: record.photoId, fileUrl: record.fileUrl, fileId: record.fileId };
+}
 
 // แท็บ + แผนที่ key -> เลขคอลัมน์ (หาจากชื่อหัวคอลัมน์ สร้างแท็บ/คอลัมน์ที่ขาดให้เอง)
 function getStateTab_(def) {

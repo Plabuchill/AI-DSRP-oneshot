@@ -2837,3 +2837,7 @@ main.content-wrap {
 .badge.ft-red::before { background: #D93636; }
 .badge.ft-yellow::before { background: #F2C230; }
 .badge.ft-green::before { background: #2E9E4F; }
+
+/* Field Tracking — ปุ่มในการ์ดรูปไม่ตัดบรรทัด */
+.photo-card-actions { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.photo-card-actions .btn, .photo-card-actions .badge { white-space: nowrap; }

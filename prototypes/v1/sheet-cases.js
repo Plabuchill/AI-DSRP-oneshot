@@ -132,7 +132,7 @@ async function load() {
   try {
     const [list, state] = await Promise.all([
       callSheet("list"),
-      callSheet("state.list", { tabs: ["clusters", "controlPlan"] })
+      callSheet("state.list", { tabs: ["clusters", "controlPlan", "fieldPhotos"] })
     ]);
     const all = (list.rows || []).filter(function (r) { return r.caseId; }).map(toCase);
     const today = new Date(); today.setHours(0, 0, 0, 0);
