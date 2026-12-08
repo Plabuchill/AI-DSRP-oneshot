@@ -90,17 +90,28 @@
     <div class="page-header">
       <div class="page-header-title">
         <h1>ติดตามทีมพ่นภาคสนามและตรวจสอบภาพถ่าย (Field Tracking)</h1>
-        <p class="body-secondary">ติดตามตำแหน่งทีมพ่นเทียบกับโซนที่วางแผนไว้แบบเรียลไทม์ (จำลอง) และให้ AI vision ช่วยตรวจสอบรูปถ่ายภาคสนามว่าตรงพื้นที่/เวลาที่แจ้งหรือไม่ (ข้อมูลจำลอง)</p>
+        <p class="body-secondary">ติดตามจุดพ่นของแต่ละทีมตามแผนปฏิบัติงานที่ยืนยันแล้ว (ข้อมูลจริงจาก Google Sheet) — อัปเดตสถานะ ยังไม่ถึง / กำลังพ่น / พ่นแล้ว ต่อจุด · ส่วนตรวจภาพถ่ายด้วย AI ยังเป็นข้อมูลจำลอง</p>
       </div>
     </div>
 
-    <!-- 1) Real-time tracking map + team list -->
+    <div class="filter-bar" role="region" aria-label="เลือกวันที่ปฏิบัติงาน">
+      <div class="filter-field">
+        <label for="field-day">วันที่ปฏิบัติงาน</label>
+        <input type="date" id="field-day" class="input-inline">
+      </div>
+      <div class="filter-meta">
+        <button type="button" class="btn btn-outline btn-sm" id="btn-field-today">วันนี้</button>
+        <span class="body-secondary" id="field-status" aria-live="polite"></span>
+      </div>
+    </div>
+
+    <!-- 1) Tracking map + spray points by team (live) -->
     <section class="dashboard-grid">
       <div class="panel">
         <div class="panel-header">
           <h2>
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M1 6v16l7-4 8 4 7-4V2l-7 4-8-4-7 4Z"></path><path d="M8 2v16M16 6v16"></path></svg>
-            ตำแหน่งทีมพ่นเทียบกับโซนที่วางแผนไว้
+            จุดพ่นตามแผนวันนี้
           </h2>
           <span class="body-secondary" id="tracking-map-subtitle">--</span>
         </div>
@@ -109,7 +120,7 @@
           <div class="region-legend-item"><span class="pin-dot pin-not-arrived"></span>ยังไม่ถึงพื้นที่</div>
           <div class="region-legend-item"><span class="pin-dot pin-spraying"></span>กำลังพ่น</div>
           <div class="region-legend-item"><span class="pin-dot pin-done"></span>พ่นแล้ว</div>
-          <div class="region-legend-item">เส้นประ = โซนที่วางแผนพ่นไว้</div>
+          <div class="region-legend-item">เส้นประ = รัศมีพ่นของจุดนั้น</div>
         </div>
       </div>
 
@@ -148,7 +159,11 @@
 </div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
 <script src="osm-map.js"></script>
+<script src="register-fields.js"></script>
+<script src="team-routing.js"></script>
 <script src="field-tracking.js"></script>
+<script type="module" src="sheet-cases.js"></script>
+<script type="module" src="asm-sync.js"></script>
 <script type="module" src="auth-guard.js"></script>
 </body>
 </html>

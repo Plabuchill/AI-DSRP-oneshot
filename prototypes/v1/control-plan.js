@@ -488,6 +488,7 @@
      location later restores its previous spray-completion state.
      --------------------------------------------------------- */
   var sprayDoneByKey = {};
+  var fieldStatusByKey = {}; // ค่าดิบ day1Done/day7Done จากชีต — คง "กำลังพ่น" (หน้า Field Tracking) ไว้ตอนบันทึกแผน
 
   function getOrCreateSprayDone(key) {
     if (!sprayDoneByKey[key]) {
@@ -1282,6 +1283,10 @@
   function confirmWorkplan() {
     if (!wpSheets.length) return;
     confirmedPlan = { date: new Date(wpDate.getTime()), sheets: JSON.parse(JSON.stringify(wpSheets)) };
+    // บันทึกทุกเคสในแผนที่ยืนยันลงแท็บ "แผนควบคุมโรค" ทันที (รวมจุดที่ใช้ค่าเริ่มต้น ยังไม่เคยแก้) — หน้า Field Tracking อ่านจากแท็บนี้
+    var confirmedAreaIds = {};
+    wpSheets.forEach(function (sh) { sh.rows.forEach(function (row) { if (row.key) confirmedAreaIds[parseInt(row.key, 10)] = true; }); });
+    Object.keys(confirmedAreaIds).forEach(function (id) { persistArea(parseInt(id, 10)); });
     els.btnGenerateApproval.disabled = false;
     els.workplanStatus.innerHTML = '<span class="badge badge-confirmed">' + ICON_CHECK + "ยืนยันใช้แผนนี้แล้ว &middot; " + formatThaiDateTime(new Date()) + "</span>";
     var items = [];
@@ -1572,7 +1577,7 @@
       });
     });
 
-    activeLocTypesByAreaId = {}; radiusByKey = {}; fuelTypeByKey = {}; workplanEntryByKey = {}; sprayDoneByKey = {};
+    activeLocTypesByAreaId = {}; radiusByKey = {}; fuelTypeByKey = {}; workplanEntryByKey = {}; sprayDoneByKey = {}; fieldStatusByKey = {};
     sprayDateOverrides = {}; editingDateKey = null;
     AREAS.forEach(function (area) {
       var active = [];
@@ -1589,6 +1594,7 @@
           workplanEntryByKey[key] = { assignedTeamId: parseInt(saved.team, 10) || 1, dayOffset: saved.dayOffset || "0", hour: t[0] || "08", minute: t[1] || "00" };
         }
         sprayDoneByKey[key] = { 0: saved.day0Done === "Y", 1: saved.day1Done === "Y", 7: saved.day7Done === "Y" };
+        fieldStatusByKey[key] = { 1: saved.day1Done || "", 7: saved.day7Done || "" }; // "กำลังพ่น" จากหน้า Field Tracking
       });
       activeLocTypesByAreaId[area.id] = active.length ? active : [area.locations[0].type];
     });
@@ -1687,7 +1693,9 @@
         radius: String(getRadiusForKey(key, loc)), fuelType: getFuelTypeForKey(key),
         team: entry ? String(entry.assignedTeamId) : "", dayOffset: entry ? entry.dayOffset : "",
         time: entry ? entry.hour + ":" + entry.minute : "",
-        day0Done: done[0] ? "Y" : "", day1Done: done[1] ? "Y" : "", day7Done: done[7] ? "Y" : ""
+        day0Done: done[0] ? "Y" : "",
+        day1Done: done[1] ? "Y" : (((fieldStatusByKey[key] || {})[1] === "กำลังพ่น") ? "กำลังพ่น" : ""),
+        day7Done: done[7] ? "Y" : (((fieldStatusByKey[key] || {})[7] === "กำลังพ่น") ? "กำลังพ่น" : "")
       };
     });
     setPlanSaveStatus("กำลังบันทึกแผนลงชีต...", false);

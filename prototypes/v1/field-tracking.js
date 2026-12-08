@@ -1,87 +1,10 @@
 /* =========================================================
    AI Disease Surveillance & Response Platform
-   Field Tracking — mock real-time spray-team tracking map / AI
-   vision photo QC grid (separate script: own DOM/state, no
-   cross-page import; team/zone names align with the mock areas
-   in control-plan.js but are a fresh mock dataset here, per
-   BUILD-PLAN.md assumption for รอบ 4)
+   Field Tracking — ติดตามทีมพ่นจากแผนปฏิบัติงานที่ยืนยันแล้ว (ข้อมูลจริงจาก Google Sheet ผ่าน sheet-cases.js)
+   + ตรวจสอบภาพถ่ายภาคสนามด้วย AI Vision (ยังเป็นข้อมูลจำลอง — FEAT-CONTROL-05 Phase 3)
    ========================================================= */
 (function () {
   "use strict";
-
-  /* ---------------------------------------------------------
-     Status order for "จำลองอัปเดตตำแหน่ง": ยังไม่ถึง -> กำลังพ่น -> พ่นแล้ว.
-     Positions are fictional [lat, lng] inside each zone's stated area
-     (not real GPS), shown on OpenStreetMap via osm-map.js.
-     depot = starting/base position (หน่วยงานต้นสังกัด), zoneCenter =
-     the planned spray zone's center, radiusM = zone radius in metres;
-     the pin's current position moves from depot towards zoneCenter as
-     status advances (mock, no real GPS log).
-     --------------------------------------------------------- */
-  var STATUS_ORDER = ["not_arrived", "spraying", "done"];
-  var STATUS_LABEL = { not_arrived: "ยังไม่ถึงพื้นที่", spraying: "กำลังพ่น", done: "พ่นแล้ว" };
-  var STATUS_BADGE_CLASS = { not_arrived: "badge-neutral", spraying: "badge-inprogress", done: "badge-success" };
-  var STATUS_PIN_CLASS = { not_arrived: "pin-not-arrived", spraying: "pin-spraying", done: "pin-done" };
-
-  var TEAMS = [
-    {
-      id: 1,
-      name: "ทีมพ่น 1",
-      zoneName: "ต.หนองบัว หมู่ 4 บ้านโนนสวรรค์",
-      zoneColor: "#8A9A5B", // --color-secondary
-      radiusM: 200,
-      depot: [16.4478, 102.8330],
-      zoneCenter: [16.4562, 102.8198],
-      status: "spraying",
-      lastUpdateLabel: "20 ส.ค. 2569, 09:20 น."
-    },
-    {
-      id: 2,
-      name: "ทีมพ่น 2",
-      zoneName: "ต.หนองบัว หมู่ 5 บ้านหนองบัวพัฒนา",
-      zoneColor: "#C9A66B", // --color-accent
-      radiusM: 180,
-      depot: [16.4478, 102.8330],
-      zoneCenter: [16.4528, 102.8252],
-      status: "not_arrived",
-      lastUpdateLabel: "20 ส.ค. 2569, 08:45 น."
-    },
-    {
-      id: 3,
-      name: "ทีมพ่น 3",
-      zoneName: "ต.บ้านเป็ด หมู่ 3 บ้านเป็ดใหม่ + ศูนย์เด็กเล็ก",
-      zoneColor: "#7A6A53", // --color-primary
-      radiusM: 200,
-      depot: [16.4352, 102.7952],
-      zoneCenter: [16.4419, 102.7859],
-      status: "done",
-      lastUpdateLabel: "19 ส.ค. 2569, 15:10 น."
-    },
-    {
-      id: 4,
-      name: "ทีมพ่น 4",
-      zoneName: "ต.เกาะแก้ว หมู่ 5 บ้านหาดทราย",
-      zoneColor: "#8A9A5B", // --color-secondary
-      radiusM: 180,
-      depot: [7.1902, 100.6048],
-      zoneCenter: [7.1798, 100.5951],
-      status: "not_arrived",
-      lastUpdateLabel: "20 ส.ค. 2569, 08:50 น."
-    }
-  ];
-
-  function getTeamById(id) {
-    for (var i = 0; i < TEAMS.length; i++) {
-      if (TEAMS[i].id === id) return TEAMS[i];
-    }
-    return null;
-  }
-
-  function currentPos(team) {
-    if (team.status === "not_arrived") return team.depot;
-    if (team.status === "done") return team.zoneCenter;
-    return [(team.depot[0] + team.zoneCenter[0]) / 2, (team.depot[1] + team.zoneCenter[1]) / 2];
-  }
 
   function escapeHtml(value) {
     return String(value)
@@ -134,117 +57,166 @@
   }
 
   /* ---------------------------------------------------------
-     DOM refs
+     ติดตามทีมพ่นจากแผนปฏิบัติงานที่ยืนยันแล้ว (2026-12-08) — แทนข้อมูลจำลองเดิม
+     จุดพ่นของวันที่เลือก = แถวในแท็บ "แผนควบคุมโรค" (ใช้ในแผน = Y) ที่รอบ Day 1 / Day 7 ตรงกับวันนั้น
+     (วันพบเคส + Day หรือวันที่เลื่อนไว้ในคิวแจ้ง อสม.) — ทีม/เวลา/รัศมีจากแผน พิกัดจากทะเบียนผู้ป่วย
+     สถานะต่อจุด ยังไม่ถึง / กำลังพ่น / พ่นแล้ว บันทึกลงคอลัมน์ "พ่นแล้ว Day 1/7" ของแท็บเดียวกัน
+     ("Y" = พ่นแล้ว — ตรงกับช่องติ๊กพ่นแล้วในหน้า Control Plan, "กำลังพ่น", ว่าง = ยังไม่ถึง)
+     ไม่ใช่ตำแหน่ง GPS สด — เป็นสถานะที่ทีม/เจ้าหน้าที่กดอัปเดต
      --------------------------------------------------------- */
+  var STATUS_LABEL = { not_arrived: "ยังไม่ถึงพื้นที่", spraying: "กำลังพ่น", done: "พ่นแล้ว" };
+  var STATUS_BADGE_CLASS = { not_arrived: "badge-neutral", spraying: "badge-inprogress", done: "badge-success" };
+  var STATUS_TO_SHEET = { not_arrived: "", spraying: "กำลังพ่น", done: "Y" };
+  var PIN_COLORS = { not_arrived: "#B3A996", spraying: "#C9A66B", done: "#6B8E5A" };
+  var ROUNDS = [1, 7]; // รอบที่ 1 = Day 1, รอบที่ 2 = Day 7
+
+  var live = { detail: null, dates: {}, points: [], day: null, error: "" };
+
+  function startOfDay(d) { var x = new Date(d.getTime()); x.setHours(0, 0, 0, 0); return x; }
+  function ymd(d) { return d.getFullYear() + "-" + pad2(d.getMonth() + 1) + "-" + pad2(d.getDate()); }
+  function parseYmd(s) { var p = String(s).split("-").map(Number); return new Date(p[0], p[1] - 1, p[2]); }
+  function addDays(d, n) { return new Date(d.getFullYear(), d.getMonth(), d.getDate() + n); }
+  var THAI_MONTHS_FULL = ["มกราคม", "กุมภาพันธ์", "มีนาคม", "เมษายน", "พฤษภาคม", "มิถุนายน", "กรกฎาคม", "สิงหาคม", "กันยายน", "ตุลาคม", "พฤศจิกายน", "ธันวาคม"];
+  function thaiDateFull(d) { return d.getDate() + " " + THAI_MONTHS_FULL[d.getMonth()] + " " + (d.getFullYear() + 543); }
+
+  function statusFromSheet(v) { return v === "Y" ? "done" : (v === "กำลังพ่น" ? "spraying" : "not_arrived"); }
+
+  function communityOf(c, locType) {
+    if (!window.AidsrpTeams) return "";
+    var m = locType === "home"
+      ? window.AidsrpTeams.match({ community: c.community, address: c.address })
+      : window.AidsrpTeams.match({ community: c.row && c.row.workCommunity, address: c.workplace });
+    return m ? m.community : (locType === "home" ? c.community : (c.row && c.row.workCommunity)) || "";
+  }
+
+  function buildPoints() {
+    var d = live.detail;
+    live.points = [];
+    if (!d) return;
+    var plan = (d.state && d.state.controlPlan) || [];
+    var byCase = {};
+    d.cases.forEach(function (c) { byCase[c.caseId] = c; });
+    plan.forEach(function (row) {
+      if (row.active !== "Y" || !row.planKey) return;
+      var parts = String(row.planKey).split(":");
+      var c = byCase[parts[0]];
+      if (!c) return;
+      var locType = parts[1] === "work" ? "work" : "home";
+      var found = startOfDay(c.found || c.onset);
+      ROUNDS.forEach(function (r) {
+        var o = live.dates[row.planKey];
+        var date = o && o[r] ? parseYmd(o[r]) : addDays(found, r);
+        if (ymd(date) !== ymd(live.day)) return;
+        var coords = locType === "home" ? c.home : c.work;
+        live.points.push({
+          planKey: row.planKey, round: r, roundNo: ROUNDS.indexOf(r) + 1,
+          team: parseInt(row.team, 10) || 0, time: row.time || "",
+          patientName: c.patientName || "", community: communityOf(c, locType),
+          place: row.place || (locType === "home" ? c.address : c.workplace) || "",
+          locLabel: locType === "home" ? "ที่อยู่" : "ที่ทำงาน/เรียน",
+          radius: parseInt(row.radius, 10) || 100,
+          lat: coords ? coords.lat : null, lng: coords ? coords.lng : null,
+          status: statusFromSheet(row["day" + r + "Done"]),
+          updatedAt: row.updatedAt || "", saving: false
+        });
+      });
+    });
+    live.points.sort(function (a, b) { return (a.team - b.team) || a.time.localeCompare(b.time); });
+  }
+
+  /* ---------- DOM ---------- */
   var els = {
     trackingMapSubtitle: document.getElementById("tracking-map-subtitle"),
     trackingMapWrap: document.getElementById("tracking-map-wrap"),
     teamListSubtitle: document.getElementById("team-list-subtitle"),
     teamList: document.getElementById("team-list"),
     photoGridSubtitle: document.getElementById("photo-grid-subtitle"),
-    photoGrid: document.getElementById("photo-grid")
+    photoGrid: document.getElementById("photo-grid"),
+    dayInput: document.getElementById("field-day"),
+    btnToday: document.getElementById("btn-field-today"),
+    status: document.getElementById("field-status")
   };
 
-  /* ---------------------------------------------------------
-     Render: Real-time tracking map — แผนที่จริง OpenStreetMap
-     (osm-map.js) วงเส้นประต่อโซนที่วางแผนพ่น + หมุดทีมตามสถานะ
-     --------------------------------------------------------- */
-  var PIN_COLORS = { not_arrived: "#B3A996", spraying: "#C9A66B", done: "#6B8E5A" };
+  /* ---------- map ---------- */
   var trackingMap = null;
-
-  function drawTrackingMap() {
+  function renderTrackingMap() {
     if (!trackingMap) trackingMap = window.AidsrpMap.create(els.trackingMapWrap);
     if (!trackingMap) return;
     trackingMap.layer.clearLayers();
-
-    var points = [];
-    TEAMS.forEach(function (team) {
-      var zone = L.circle(team.zoneCenter, {
-        radius: team.radiusM, color: team.zoneColor, weight: 1.5, fillColor: team.zoneColor, fillOpacity: 0.10, dashArray: "6 5"
-      }).addTo(trackingMap.layer);
-      // ป้ายโซนที่ขอบบนของวง ไม่ทับหมุดทีมด้านใน
-      L.tooltip({ permanent: true, direction: "top", className: "cluster-map-label" })
-        .setLatLng([zone.getBounds().getNorth(), team.zoneCenter[1]])
-        .setContent("<strong>" + escapeHtml(team.name) + "</strong><br>" + escapeHtml(team.zoneName))
+    var pts = [];
+    live.points.forEach(function (p) {
+      if (typeof p.lat !== "number") return;
+      var color = PIN_COLORS[p.status];
+      L.circle([p.lat, p.lng], { radius: p.radius, color: color, weight: 1.5, fillColor: color, fillOpacity: 0.12, dashArray: "6 5" })
         .addTo(trackingMap.layer);
-
-      var pos = currentPos(team);
-      L.circleMarker(pos, { radius: 7, color: "#FFFFFF", weight: 2, fillColor: PIN_COLORS[team.status], fillOpacity: 1 })
-        .bindTooltip(escapeHtml(team.name), { direction: "bottom", offset: [0, 6] })
-        .bindPopup(
-          "<strong>" + escapeHtml(team.name) + "</strong> — " + STATUS_LABEL[team.status] + "<br>" +
-          escapeHtml(team.zoneName) + "<br>อัปเดตล่าสุด " + escapeHtml(team.lastUpdateLabel) + "<br>" +
-          pos[0].toFixed(4) + ", " + pos[1].toFixed(4)
-        )
+      L.circleMarker([p.lat, p.lng], { radius: 7, color: "#FFFFFF", weight: 2, fillColor: color, fillOpacity: 1 })
+        .bindTooltip("ทีมพ่น " + p.team + " · " + escapeHtml(p.time), { direction: "top", offset: [0, -6] })
+        .bindPopup("<strong>ทีมพ่น " + p.team + "</strong> — " + STATUS_LABEL[p.status] + "<br>" +
+          escapeHtml(p.time) + " น. · รอบที่ " + p.roundNo + " (Day " + p.round + ")<br>ชุมชน" + escapeHtml(p.community || "-") + " · " +
+          escapeHtml(p.locLabel) + ": " + escapeHtml(p.place) + "<br>รัศมี " + p.radius + " ม.")
         .addTo(trackingMap.layer);
-      points.push(team.zoneCenter, team.depot);
+      pts.push([p.lat, p.lng]);
     });
-    return points;
+    if (pts.length) window.AidsrpMap.fit(trackingMap.map, pts, 16);
+    var done = live.points.filter(function (p) { return p.status === "done"; }).length;
+    var noCoords = live.points.filter(function (p) { return typeof p.lat !== "number"; }).length;
+    els.trackingMapSubtitle.textContent = live.points.length + " จุดพ่น · พ่นแล้ว " + done + " จุด" +
+      (noCoords ? " · ไม่มีพิกัด " + noCoords + " จุด (ไม่แสดงบนแผนที่)" : "");
   }
 
-  // ทีมอยู่คนละจังหวัด มุมมองรวมจึงซูมออกกว้าง — ปุ่ม "ดูบนแผนที่" ในรายการทีมซูมไปที่ทีมนั้น
-  function zoomToTeam(id) {
-    var team = getTeamById(id);
-    if (!team || !trackingMap) return;
-    var bounds = L.latLng(team.zoneCenter).toBounds(team.radiusM * 2).extend(team.depot);
-    trackingMap.map.fitBounds(bounds, { padding: [40, 40] });
-    els.trackingMapWrap.scrollIntoView({ behavior: "smooth", block: "nearest" });
-  }
-
-  var trackingMapFitted = false;
-  function renderTrackingMap() {
-    var points = drawTrackingMap();
-    // ซูมให้เห็นทุกทีมครั้งแรกเท่านั้น — อัปเดตสถานะทีมไม่เปลี่ยนมุมมองที่ผู้ใช้ซูมไว้
-    if (points && !trackingMapFitted) {
-      window.AidsrpMap.fit(trackingMap.map, points);
-      trackingMapFitted = true;
-    }
-    var doneCount = TEAMS.filter(function (t) { return t.status === "done"; }).length;
-    els.trackingMapSubtitle.textContent = TEAMS.length + " ทีม · พ่นแล้ว " + doneCount + " ทีม (จำลอง เนื่องจาก LINE ไม่มี continuous location API จริง)";
-  }
-
-  /* ---------------------------------------------------------
-     Render: Team list (side panel — status + last update +
-     "จำลองอัปเดตตำแหน่ง" action)
-     --------------------------------------------------------- */
+  /* ---------- list grouped by team ---------- */
   function renderTeamList() {
-    var doneCount = TEAMS.filter(function (t) { return t.status === "done"; }).length;
-    els.teamListSubtitle.textContent = doneCount + " จาก " + TEAMS.length + " ทีมพ่นเสร็จแล้ว";
-
-    els.teamList.innerHTML = "";
-    TEAMS.forEach(function (team) {
-      var item = document.createElement("div");
-      item.className = "team-item";
-      item.innerHTML =
-        '<div class="team-item-top">' +
-          '<span class="team-name">' + escapeHtml(team.name) + '</span>' +
-          '<span class="badge ' + STATUS_BADGE_CLASS[team.status] + '">' + STATUS_LABEL[team.status] + '</span>' +
-        '</div>' +
-        '<div class="team-meta">' +
-          '<span>พื้นที่รับผิดชอบ: ' + escapeHtml(team.zoneName) + '</span>' +
-          '<span>อัปเดตล่าสุด: ' + escapeHtml(team.lastUpdateLabel) + '</span>' +
-        '</div>' +
-        '<div class="team-actions">' +
-          '<button type="button" class="btn btn-outline btn-sm btn-zoom-team" data-team-id="' + team.id + '">ดูบนแผนที่</button>' +
-          (team.status === "done"
-            ? '<span class="confirmed-check">' + ICON_CHECK + 'ปฏิบัติงานเสร็จสิ้น</span>'
-            : '<button type="button" class="btn btn-outline btn-sm btn-advance-status" data-team-id="' + team.id + '">' + ICON_REFRESH + 'จำลองอัปเดตตำแหน่ง</button>') +
-        '</div>';
-      els.teamList.appendChild(item);
+    if (live.error) { els.teamList.innerHTML = '<p class="body-secondary upload-ocr-status-error">' + escapeHtml(live.error) + "</p>"; return; }
+    if (!live.detail) { els.teamList.innerHTML = '<p class="body-secondary">กำลังโหลดแผนจาก Google Sheet...</p>'; return; }
+    var done = live.points.filter(function (p) { return p.status === "done"; }).length;
+    els.teamListSubtitle.textContent = "พ่นแล้ว " + done + " จาก " + live.points.length + " จุด · วันที่ " + thaiDateFull(live.day);
+    if (!live.points.length) {
+      els.teamList.innerHTML = '<p class="body-secondary">ไม่มีจุดพ่นรอบ Day 1 / Day 7 ในวันที่ ' + escapeHtml(thaiDateFull(live.day)) +
+        ' — จุดพ่นมาจากแผนปฏิบัติงานที่ยืนยันแล้วในหน้า Control Plan</p>';
+      return;
+    }
+    var html = "", lastTeam = null;
+    live.points.forEach(function (p, i) {
+      if (p.team !== lastTeam) {
+        var teamPts = live.points.filter(function (x) { return x.team === p.team; });
+        var teamDone = teamPts.filter(function (x) { return x.status === "done"; }).length;
+        html += '<div class="team-name" style="margin-top:' + (lastTeam === null ? 0 : 12) + 'px">ทีมพ่น ' + p.team +
+          ' <span class="body-secondary">· พ่นแล้ว ' + teamDone + "/" + teamPts.length + "</span></div>";
+        lastTeam = p.team;
+      }
+      var btns = ["not_arrived", "spraying", "done"].map(function (s) {
+        return '<button type="button" class="btn btn-sm ' + (p.status === s ? "btn-primary" : "btn-outline") + ' btn-field-status" data-i="' + i +
+          '" data-status="' + s + '"' + (p.saving ? " disabled" : "") + ">" + STATUS_LABEL[s] + "</button>";
+      }).join(" ");
+      html += '<div class="team-item">' +
+        '<div class="team-item-top"><span class="team-name">' + escapeHtml(p.time || "--:--") + " น. · " + escapeHtml(p.patientName) + "</span>" +
+          '<span class="badge ' + STATUS_BADGE_CLASS[p.status] + '">' + STATUS_LABEL[p.status] + "</span></div>" +
+        '<div class="team-meta"><span>ชุมชน' + escapeHtml(p.community || " -") + " · " + escapeHtml(p.locLabel) + ": " + escapeHtml(p.place) + "</span>" +
+          "<span>รอบที่ " + p.roundNo + " (Day " + p.round + ") · รัศมี " + p.radius + " ม." + (p.updatedAt ? " · อัปเดตล่าสุด " + escapeHtml(p.updatedAt) : "") + "</span></div>" +
+        '<div class="team-actions">' + btns +
+          (typeof p.lat === "number" ? ' <button type="button" class="btn btn-outline btn-sm btn-zoom-point" data-i="' + i + '">ดูบนแผนที่</button>' : "") +
+        "</div></div>";
     });
+    els.teamList.innerHTML = html;
   }
 
-  function advanceTeamStatus(id) {
-    var team = getTeamById(id);
-    if (!team) return;
-    var idx = STATUS_ORDER.indexOf(team.status);
-    if (idx === -1 || idx >= STATUS_ORDER.length - 1) return;
+  function renderLive() { buildPoints(); renderTrackingMap(); renderTeamList(); }
 
-    team.status = STATUS_ORDER[idx + 1];
-    team.lastUpdateLabel = formatThaiDateTime(new Date());
-
-    renderTrackingMap();
-    renderTeamList();
+  function setStatus(i, status) {
+    var p = live.points[i];
+    if (!p || p.status === status) return;
+    p.status = status;
+    p.saving = true;
+    var field = "day" + p.round + "Done";
+    // อัปเดตแถวในข้อมูลที่โหลดมาด้วย เพื่อให้ render ใหม่ยังเห็นค่าล่าสุด
+    ((live.detail.state && live.detail.state.controlPlan) || []).forEach(function (row) {
+      if (row.planKey === p.planKey) { row[field] = STATUS_TO_SHEET[status]; row.updatedAt = formatThaiDateTime(new Date()); }
+    });
+    var rec = { planKey: p.planKey };
+    rec[field] = STATUS_TO_SHEET[status];
+    els.status.textContent = "กำลังบันทึกสถานะ...";
+    document.dispatchEvent(new CustomEvent("aidsrp:save-state", { detail: { tab: "controlPlan", records: [rec], requestId: "field:" + p.planKey + ":" + p.round } }));
+    renderLive();
   }
 
   /* ---------------------------------------------------------
@@ -258,7 +230,7 @@
 
   function renderPhotoGrid() {
     var failCount = PHOTOS.filter(function (p) { return !p.locationMatch || !p.timeMatch; }).length;
-    els.photoGridSubtitle.textContent = PHOTOS.length + " รูป · ผ่านการตรวจสอบอัตโนมัติ " + (PHOTOS.length - failCount) + " รูป · ต้องตรวจสอบเพิ่มเติม " + failCount + " รูป";
+    els.photoGridSubtitle.textContent = "(ข้อมูลจำลอง) " + PHOTOS.length + " รูป · ผ่านการตรวจสอบอัตโนมัติ " + (PHOTOS.length - failCount) + " รูป · ต้องตรวจสอบเพิ่มเติม " + failCount + " รูป";
 
     els.photoGrid.innerHTML = "";
     PHOTOS.forEach(function (p) {
@@ -306,24 +278,55 @@
      --------------------------------------------------------- */
   function initEvents() {
     els.teamList.addEventListener("click", function (e) {
-      var zoomBtn = e.target.closest(".btn-zoom-team");
-      if (zoomBtn) {
-        zoomToTeam(parseInt(zoomBtn.getAttribute("data-team-id"), 10));
-        return;
+      var sb = e.target.closest(".btn-field-status");
+      if (sb) { setStatus(parseInt(sb.getAttribute("data-i"), 10), sb.getAttribute("data-status")); return; }
+      var zb = e.target.closest(".btn-zoom-point");
+      if (zb && trackingMap) {
+        var p = live.points[parseInt(zb.getAttribute("data-i"), 10)];
+        trackingMap.map.fitBounds(L.latLng(p.lat, p.lng).toBounds(p.radius * 3), { padding: [30, 30] });
+        els.trackingMapWrap.scrollIntoView({ behavior: "smooth", block: "nearest" });
       }
-      var btn = e.target.closest(".btn-advance-status");
-      if (btn) advanceTeamStatus(parseInt(btn.getAttribute("data-team-id"), 10));
     });
-
     els.photoGrid.addEventListener("click", function (e) {
       var btn = e.target.closest(".btn-manual-check");
       if (btn) manualCheckPhoto(parseInt(btn.getAttribute("data-photo-id"), 10));
     });
+    els.dayInput.addEventListener("change", function () {
+      if (!els.dayInput.value) return;
+      live.day = parseYmd(els.dayInput.value);
+      renderLive();
+    });
+    els.btnToday.addEventListener("click", function () {
+      live.day = startOfDay(new Date());
+      els.dayInput.value = ymd(live.day);
+      renderLive();
+    });
+    document.addEventListener("aidsrp:cases-loading", function () { live.detail = null; renderTeamList(); });
+    document.addEventListener("aidsrp:cases-ready", function (e) {
+      live.detail = e.detail; live.error = e.detail.error || "";
+      renderLive();
+      // วันพ่นที่เลื่อนไว้ (คิวแจ้ง อสม.) — asm-sync.js
+      var keys = ((e.detail.state && e.detail.state.controlPlan) || []).map(function (r) { return r.planKey; }).filter(Boolean);
+      if (keys.length) document.dispatchEvent(new CustomEvent("aidsrp:asm-dates-request", { detail: { planKeys: keys } }));
+    });
+    document.addEventListener("aidsrp:asm-dates", function (e) {
+      if (e.detail && e.detail.ok) { live.dates = e.detail.dates || {}; renderLive(); }
+    });
+    document.addEventListener("aidsrp:state-saved", function (e) {
+      var d = e.detail || {};
+      if (String(d.requestId || "").indexOf("field:") !== 0) return;
+      live.points.forEach(function (p) { p.saving = false; });
+      els.status.textContent = d.ok ? "บันทึกสถานะลงชีตแล้ว " + formatThaiDateTime(new Date()) : "บันทึกสถานะไม่สำเร็จ: " + (d.error || "");
+      els.status.className = "body-secondary" + (d.ok ? "" : " upload-ocr-status-error");
+      renderTeamList();
+    });
   }
 
   function init() {
-    renderTrackingMap();
-    renderTeamList();
+    live.day = startOfDay(new Date());
+    els.dayInput.value = ymd(live.day);
+    if (window.AidsrpCases && window.AidsrpCases.last) { live.detail = window.AidsrpCases.last; live.error = live.detail.error || ""; }
+    renderLive();
     renderPhotoGrid();
     initEvents();
   }
