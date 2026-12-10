@@ -1,6 +1,6 @@
 /* =========================================================
    AI Disease Surveillance & Response Platform
-   Case Analysis — แผนที่กลุ่มเคส / ร่างรายงาน / อสม. chatbot (จำลอง)
+   Case Analysis — แผนที่กลุ่มเคส / ร่างรายงาน (ข้อมูลจริงจากทะเบียนผู้ป่วย — ลบ chatbot จำลองแล้ว 2026-12-10)
    (separate script from script.js and case-intake.js: own DOM/state)
    ========================================================= */
 (function () {
@@ -93,10 +93,7 @@
     btnGenerateReport: document.getElementById("btn-generate-report"),
     reportTextarea: document.getElementById("report-textarea"),
     btnSendReport: document.getElementById("btn-send-report"),
-    reportStatus: document.getElementById("report-status"),
-    chatThread: document.getElementById("chat-thread"),
-    btnChatNext: document.getElementById("btn-chat-next"),
-    chatEndNote: document.getElementById("chat-end-note")
+    reportStatus: document.getElementById("report-status")
   };
 
   /* ---------------------------------------------------------
@@ -422,53 +419,6 @@
   document.addEventListener("aidsrp:cases-ready", function (e) { applyCases(e.detail); });
 
   /* ---------------------------------------------------------
-     อสม. coordination chatbot — fixed script, revealed one pair
-     (bot + อสม. reply) at a time via "แสดงข้อความถัดไป" (step-through
-     demo only, no free-text input; see BUILD-PLAN.md assumption).
-     --------------------------------------------------------- */
-  var CHAT_SCRIPT = [
-    { from: "bot", sender: "ระบบ AI-DSRP", time: "20 ส.ค. 2569, 09:02 น.", text: "สวัสดีค่ะ พี่มาลี (อสม. ต.หนองบัว) ระบบตรวจพบกลุ่มผู้ป่วยไข้เลือดออกที่ยืนยันแล้วในพื้นที่ 4 ราย ขอนัดหมายลงพื้นที่สำรวจลูกน้ำยุงลายวันพฤหัสบดีนี้ เวลา 09:00 น. ได้หรือไม่คะ" },
-    { from: "osm", sender: "อสม. มาลี", time: "20 ส.ค. 2569, 09:05 น.", text: "ได้ค่ะ พฤหัสบดีนี้ 09:00 น. ดิฉันจะเตรียมทีม อสม. ลูกบ้านไว้ 5 คน นัดพบที่ศาลาประชาคมหมู่ 4 นะคะ" },
-
-    { from: "bot", sender: "ระบบ AI-DSRP", time: "20 ส.ค. 2569, 09:06 น.", text: "ขอบคุณค่ะ รบกวนแจ้งบ้านเรือนในหมู่ 4 บ้านโนนสวรรค์ และพื้นที่ใกล้เคียง ให้คว่ำหรือเทน้ำในภาชนะที่ไม่ใช้งานก่อนทีมลงพื้นที่ด้วยนะคะ" },
-    { from: "osm", sender: "อสม. มาลี", time: "20 ส.ค. 2569, 09:10 น.", text: "รับทราบค่ะ จะประกาศเสียงตามสายในพื้นที่ให้ทันทีเลยค่ะ" },
-
-    { from: "bot", sender: "ระบบ AI-DSRP", time: "20 ส.ค. 2569, 09:11 น.", text: "รบกวนอีกเรื่องค่ะ หากพบผู้มีอาการไข้สูง ปวดเมื่อยตัว หรือมีจุดเลือดออกใต้ผิวหนังเพิ่มเติมในพื้นที่ ช่วยแจ้งทีมสอบสวนโรค เขต 3 ผ่านไลน์กลุ่มได้ทันทีนะคะ" },
-    { from: "osm", sender: "อสม. มาลี", time: "20 ส.ค. 2569, 09:14 น.", text: "ได้ค่ะ จะช่วยสอบถามอาการลูกบ้านเป็นพิเศษช่วงนี้ และแจ้งทันทีถ้าพบผู้ป่วยเพิ่มค่ะ" },
-
-    { from: "bot", sender: "ระบบ AI-DSRP", time: "20 ส.ค. 2569, 09:15 น.", text: "ขอบคุณพี่มาลีมากค่ะ ทีมสอบสวนโรคจะโทรยืนยันรายละเอียดอีกครั้งก่อนถึงวันนัดหมาย 1 วันค่ะ" },
-    { from: "osm", sender: "อสม. มาลี", time: "20 ส.ค. 2569, 09:16 น.", text: "ขอบคุณค่ะ แล้วพบกันวันพฤหัสบดีนี้ค่ะ" }
-  ];
-
-  var TOTAL_CHAT_PAIRS = CHAT_SCRIPT.length / 2;
-  var revealedPairs = 1; // first pair visible by default, matching a live chat's opening greeting
-
-  function renderChat() {
-    var visibleCount = revealedPairs * 2;
-    els.chatThread.innerHTML = "";
-
-    CHAT_SCRIPT.slice(0, visibleCount).forEach(function (msg) {
-      var row = document.createElement("div");
-      row.className = "chat-row from-" + msg.from;
-      row.innerHTML =
-        '<span class="chat-sender">' + escapeHtml(msg.sender) + "</span>" +
-        '<span class="chat-bubble">' + escapeHtml(msg.text) + "</span>" +
-        '<span class="chat-timestamp">' + escapeHtml(msg.time) + "</span>";
-      els.chatThread.appendChild(row);
-    });
-
-    var done = revealedPairs >= TOTAL_CHAT_PAIRS;
-    els.btnChatNext.style.display = done ? "none" : "";
-    els.chatEndNote.style.display = done ? "" : "none";
-  }
-
-  function showNextChatPair() {
-    if (revealedPairs >= TOTAL_CHAT_PAIRS) return;
-    revealedPairs += 1;
-    renderChat();
-  }
-
-  /* ---------------------------------------------------------
      Event wiring
      --------------------------------------------------------- */
   function initEvents() {
@@ -481,14 +431,12 @@
 
     els.btnGenerateReport.addEventListener("click", generateReport);
     els.btnSendReport.addEventListener("click", sendReport);
-    els.btnChatNext.addEventListener("click", showNextChatPair);
   }
 
   function init() {
     // เคสจริงมาจาก sheet-cases.js — ถ้าโหลดเสร็จก่อนหน้านี้ใช้ผลล่าสุดเลย ไม่งั้นแสดงสถานะกำลังโหลด
     if (window.AidsrpCases && window.AidsrpCases.last) applyCases(window.AidsrpCases.last);
     else renderAll();
-    renderChat();
     initEvents();
   }
 
