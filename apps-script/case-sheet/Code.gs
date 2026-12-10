@@ -99,6 +99,7 @@ function doPost(e) {
     if (body.action === "state.upsert") return json_(upsertState_(body.tab, body.records || [], user.email || ""));
     if (body.action === "upsert") return json_(upsertRow_(body.record || {}, user.email || "", body.file, body.overwrite === true));
     if (body.action === "photo.save") return json_(savePhoto_(body.record || {}, body.file, user.email || ""));
+    if (body.action === "alert.close") return json_(closeAlert_(body.record || {}, body.file, user.email || ""));
     return json_({ ok: false, error: "action ไม่ถูกต้อง" });
   } catch (err) {
     return json_({ ok: false, error: "เกิดข้อผิดพลาดในสคริปต์: " + err.message });
@@ -269,7 +270,10 @@ var STATE_TABS = {
     name: "การแจ้งเตือน", key: "alertId",
     columns: [["alertId", "Alert ID"], ["type", "ประเภท"], ["caseIds", "Case ID"], ["disease", "โรค"], ["place", "พื้นที่"],
       ["severity", "ความรุนแรง"], ["status", "สถานะ"], ["assignedTeam", "ทีมที่มอบหมาย"], ["assignedAt", "มอบหมายเมื่อ"],
-      ["closeNote", "บันทึกสรุปการปิดเคส"], ["closedAt", "ปิดเคสเมื่อ"], ["updatedBy", "แก้ไขโดย"], ["updatedAt", "แก้ไขเมื่อ"]]
+      ["closeNote", "บันทึกสรุปการปิดเคส"], ["closedAt", "ปิดเคสเมื่อ"],
+      // ไฟล์รายงานสอบสวนโรค (บังคับแนบตอนปิดเคส — ผู้ใช้กำหนด 2026-12-10)
+      ["reportFileName", "ไฟล์รายงานสอบสวนโรค"], ["reportFileUrl", "ลิงก์รายงาน (Drive)"], ["reportFileId", "Report File ID"],
+      ["updatedBy", "แก้ไขโดย"], ["updatedAt", "แก้ไขเมื่อ"]]
   },
   // รูปยืนยันการพ่นจากหน้า Field Tracking (ถ่ายจากมือถือ พร้อมพิกัด GPS/เวลาตอนถ่าย) — 1 แถวต่อรูป
   fieldPhotos: {
@@ -310,6 +314,44 @@ function savePhoto_(record, file, email) {
   var r = upsertState_("fieldPhotos", [record], email);
   if (!r.ok) return r;
   return { ok: true, photoId: record.photoId, fileUrl: record.fileUrl, fileId: record.fileId };
+}
+
+// ปิดเคสในหน้า Alert & Response: ไฟล์รายงานสอบสวนโรคลง Drive + แถวในแท็บ "การแจ้งเตือน" (บังคับมีไฟล์)
+var REPORT_FOLDER_NAME = "AI-DSRP รายงานสอบสวนโรค";
+var REPORT_MIME = ["application/pdf", "image/jpeg", "image/png", "application/msword",
+  "application/vnd.openxmlformats-officedocument.wordprocessingml.document"];
+var REPORT_MAX_BYTES = 10 * 1024 * 1024;
+
+function getReportFolder_() {
+  var props = PropertiesService.getScriptProperties();
+  var id = props.getProperty("REPORT_FOLDER_ID");
+  if (id) {
+    try { return DriveApp.getFolderById(id); } catch (e) { /* ถูกลบ -> สร้างใหม่ */ }
+  }
+  var folder = DriveApp.createFolder(REPORT_FOLDER_NAME);
+  props.setProperty("REPORT_FOLDER_ID", folder.getId());
+  return folder;
+}
+
+function closeAlert_(record, file, email) {
+  if (!record || !record.alertId) return { ok: false, error: "ไม่มี Alert ID" };
+  if (!record.closeNote) return { ok: false, error: "ต้องมีบันทึกสรุปการปิดเคส" };
+  if (!file || !file.data) return { ok: false, error: "ต้องแนบไฟล์รายงานสอบสวนโรค" };
+  if (REPORT_MIME.indexOf(file.mimeType) === -1) return { ok: false, error: "รองรับเฉพาะไฟล์ PDF, Word (DOC/DOCX), JPEG, PNG" };
+  var bytes = Utilities.base64Decode(file.data);
+  if (bytes.length > REPORT_MAX_BYTES) return { ok: false, error: "ไฟล์ใหญ่เกิน 10 MB" };
+  var name = String(record.alertId).replace(/[:\\/]/g, "_") + "_" + String(file.name || "report").replace(/[\\/]/g, "_");
+  var f = getReportFolder_().createFile(Utilities.newBlob(bytes, file.mimeType, name));
+  record.status = "closed";
+  record.reportFileName = file.name || name;
+  record.reportFileUrl = f.getUrl();
+  record.reportFileId = f.getId();
+  var r = upsertState_("alerts", [record], email);
+  if (!r.ok) {
+    try { f.setTrashed(true); } catch (e) { /* ปล่อยไว้ */ }
+    return r;
+  }
+  return { ok: true, alertId: record.alertId, reportFileName: record.reportFileName, reportFileUrl: record.reportFileUrl, reportFileId: record.reportFileId };
 }
 
 // แท็บ + แผนที่ key -> เลขคอลัมน์ (หาจากชื่อหัวคอลัมน์ สร้างแท็บ/คอลัมน์ที่ขาดให้เอง)

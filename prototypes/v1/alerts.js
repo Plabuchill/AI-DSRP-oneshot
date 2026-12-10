@@ -33,6 +33,16 @@
   var STATUS_LABEL = { new: "ใหม่", in_progress: "กำลังดำเนินการ", closed: "ปิดเคสแล้ว" };
   var STATUS_BADGE_CLASS = { new: "badge-neutral", in_progress: "badge-inprogress", closed: "badge-confirmed" };
   var SEVERITY_LABEL = { warning: "เฝ้าระวัง", danger: "วิกฤต" };
+  var REPORT_MAX_BYTES = 10 * 1024 * 1024;
+  var REPORT_ACCEPT = ".pdf,.doc,.docx,.jpg,.jpeg,.png,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document,image/jpeg,image/png";
+  var REPORT_EXT_MIME = { pdf: "application/pdf", doc: "application/msword",
+    docx: "application/vnd.openxmlformats-officedocument.wordprocessingml.document", jpg: "image/jpeg", jpeg: "image/jpeg", png: "image/png" };
+  // ชนิดไฟล์จากนามสกุล (เบราว์เซอร์บางตัวไม่บอก type ของไฟล์ Word) — คืน "" ถ้าไม่รองรับ
+  function reportMime(f) {
+    var ext = String(f.name || "").split(".").pop().toLowerCase();
+    return REPORT_EXT_MIME[ext] || "";
+  }
+  function formatSize(n) { return n >= 1048576 ? (n / 1048576).toFixed(1) + " MB" : Math.max(1, Math.round(n / 1024)) + " KB"; }
 
   /* ---------- State ---------- */
   var state = { status: "all", severity: "all" };
@@ -118,6 +128,8 @@
       a.assignedAt = s.assignedAt || "";
       a.closeNote = s.closeNote || "";
       a.closedAt = s.closedAt || "";
+      a.reportFileName = s.reportFileName || "";
+      a.reportFileUrl = s.reportFileUrl || "";
       a.updatedBy = s.updatedBy || "";
     });
     // วิกฤตก่อน แล้วเรียงวันที่ล่าสุดก่อน
@@ -134,13 +146,17 @@
   function uiOf(id) { return ui[id] || (ui[id] = {}); }
 
   /* ---------- Save ---------- */
+  function baseRecord(a, fields) {
+    return Object.assign({ alertId: a.alertId, type: a.type === "cluster" ? "กลุ่มเคส" : "ผู้ป่วยรายใหม่",
+      caseIds: a.caseIds.join(", "), disease: a.disease, place: a.place,
+      severity: SEVERITY_LABEL[a.severity] }, fields);
+  }
+
   function save(a, fields, revert) {
     var u = uiOf(a.alertId);
     u.saving = true; u.error = "";
     u.revert = revert;
-    var rec = Object.assign({ alertId: a.alertId, type: a.type === "cluster" ? "กลุ่มเคส" : "ผู้ป่วยรายใหม่",
-      caseIds: a.caseIds.join(", "), disease: a.disease, place: a.place,
-      severity: SEVERITY_LABEL[a.severity] }, fields);
+    var rec = baseRecord(a, fields);
     document.dispatchEvent(new CustomEvent("aidsrp:save-state", { detail: { tab: "alerts", records: [rec], requestId: "alert:" + a.alertId } }));
     renderTable();
   }
@@ -155,7 +171,7 @@
   function buildActionCellHtml(a) {
     var u = uiOf(a.alertId), id = escapeHtml(a.alertId);
     var busy = u.saving ? " disabled" : "";
-    var note = u.saving ? '<span class="cell-secondary">กำลังบันทึกลงชีต...</span>' : (u.error ? '<span class="cell-secondary upload-ocr-status-error">' + escapeHtml(u.error) + "</span>" : "");
+    var note = u.saving ? '<span class="cell-secondary">' + (u.uploading ? "กำลังอัปโหลดไฟล์รายงานและบันทึกลงชีต..." : "กำลังบันทึกลงชีต...") + "</span>" : (u.error ? '<span class="cell-secondary upload-ocr-status-error">' + escapeHtml(u.error) + "</span>" : "");
     if (a.status === "new") {
       var team = u.team !== undefined ? u.team : a.team;
       return '<div class="assign-controls">' +
@@ -170,8 +186,12 @@
     }
     if (a.status === "in_progress") {
       return '<div class="close-editor"><span class="cell-primary">' + escapeHtml(a.assignedTeam) + "</span>" +
-        '<textarea class="input-inline close-note-textarea" data-action="close-note-input" data-id="' + id + '" rows="3" placeholder="บันทึกสรุปผลก่อนปิดเคส (จำเป็นต้องกรอก)"' + busy + "></textarea>" +
-        '<div class="row-actions"><button type="button" class="btn btn-primary btn-sm" data-action="confirm-close" data-id="' + id + '" disabled>ยืนยันปิดเคส</button>' +
+        '<textarea class="input-inline close-note-textarea" data-action="close-note-input" data-id="' + id + '" rows="3" placeholder="บันทึกสรุปผลก่อนปิดเคส (จำเป็นต้องกรอก)"' + busy + ">" + escapeHtml(u.note || "") + "</textarea>" +
+        '<label class="cell-secondary">แนบไฟล์รายงานสอบสวนโรค (จำเป็น · PDF, Word, JPEG, PNG ไม่เกิน 10 MB)' +
+          '<input type="file" class="input-inline" data-action="report-file" data-id="' + id + '" accept="' + REPORT_ACCEPT + '"' + busy + "></label>" +
+        (u.file ? '<span class="cell-secondary">ไฟล์ที่เลือก: ' + escapeHtml(u.file.name) + " (" + formatSize(u.file.size) + ")</span>" : "") +
+        (u.fileError ? '<span class="cell-secondary upload-ocr-status-error">' + escapeHtml(u.fileError) + "</span>" : "") +
+        '<div class="row-actions"><button type="button" class="btn btn-primary btn-sm" data-action="confirm-close" data-id="' + id + '"' + (canClose(u) ? "" : " disabled") + ">ยืนยันปิดเคส</button>" +
         '<button type="button" class="btn btn-outline btn-sm" data-action="cancel-close" data-id="' + id + '"' + busy + ">ยกเลิก</button></div>" + note + "</div>";
     }
     return '<div class="assign-controls"><span class="cell-primary">' + escapeHtml(a.assignedTeam) + "</span>" +
@@ -214,7 +234,10 @@
       if (a.status === "closed" && a.closeNote) {
         html += '<tr class="row-preview"><td colspan="7"><div class="line-preview-box">' +
           '<div class="line-preview-label">บันทึกสรุปการปิดเคส &middot; ' + escapeHtml(a.closedAt) + (a.updatedBy ? " &middot; " + escapeHtml(a.updatedBy) : "") + "</div>" +
-          '<p class="line-preview-text">' + escapeHtml(a.closeNote) + "</p></div></td></tr>";
+          '<p class="line-preview-text">' + escapeHtml(a.closeNote) + "</p>" +
+          (a.reportFileUrl && /^https:\/\//.test(a.reportFileUrl)
+            ? '<p class="line-preview-text">รายงานสอบสวนโรค: <a href="' + escapeHtml(a.reportFileUrl) + '" target="_blank" rel="noopener">' + escapeHtml(a.reportFileName || "เปิดไฟล์") + "</a></p>" : "") +
+          "</div></td></tr>";
       }
       return html;
     }).join("");
@@ -243,16 +266,28 @@
       u.closing = false; renderTable();
     } else if (action === "confirm-close") {
       var textarea = row.querySelector('[data-action="close-note-input"]');
-      var note = textarea ? textarea.value.trim() : "";
-      if (!note) return;
-      var prev2 = { status: a.status, closeNote: a.closeNote, closedAt: a.closedAt };
-      a.status = "closed"; a.closeNote = note; a.closedAt = formatThaiDateTime(new Date()); u.closing = false;
-      save(a, { status: "closed", closeNote: note, closedAt: a.closedAt }, prev2);
+      u.note = textarea ? textarea.value : u.note;
+      if (!canClose(u)) return;
+      closeWithReport(a, u);
     }
   }
 
   function handleTableChange(evt) {
     var t = evt.target;
+    if (t.getAttribute && t.getAttribute("data-action") === "report-file") {
+      var uf = uiOf(t.getAttribute("data-id"));
+      var ta = t.closest("tr").querySelector('[data-action="close-note-input"]');
+      if (ta) uf.note = ta.value;
+      var f = t.files && t.files[0];
+      uf.file = null; uf.fileError = "";
+      if (f) {
+        if (!reportMime(f)) uf.fileError = "รองรับเฉพาะไฟล์ PDF, Word (DOC/DOCX), JPEG, PNG";
+        else if (f.size > REPORT_MAX_BYTES) uf.fileError = "ไฟล์ใหญ่เกิน 10 MB";
+        else uf.file = f;
+      }
+      renderTable();
+      return;
+    }
     if (t.getAttribute && t.getAttribute("data-action") === "team-select") {
       uiOf(t.getAttribute("data-id")).team = t.value;
       var btn = t.closest("tr").querySelector('[data-action="assign"]');
@@ -263,9 +298,50 @@
   function handleTableInput(evt) {
     var t = evt.target;
     if (t.getAttribute && t.getAttribute("data-action") === "close-note-input") {
+      var ui2 = uiOf(t.getAttribute("data-id"));
+      ui2.note = t.value;
       var btn = t.closest("tr").querySelector('[data-action="confirm-close"]');
-      if (btn) btn.disabled = t.value.trim().length === 0;
+      if (btn) btn.disabled = !canClose(ui2);
     }
+  }
+
+  /* ---------- ปิดเคส: บังคับแนบไฟล์รายงานสอบสวนโรค (ผู้ใช้กำหนด 2026-12-10) ---------- */
+  function canClose(u) { return !!(u && u.file && String(u.note || "").trim() && !u.saving); }
+
+  function closeWithReport(a, u) {
+    var note = String(u.note).trim(), file = u.file;
+    u.saving = true; u.uploading = true; u.error = "";
+    renderTable();
+    var reader = new FileReader();
+    reader.onload = function () {
+      var data = String(reader.result).split(",")[1] || "";
+      var closedAt = formatThaiDateTime(new Date());
+      u.pendingClosedAt = closedAt;
+      document.dispatchEvent(new CustomEvent("aidsrp:alert-close", { detail: {
+        record: baseRecord(a, { status: "closed", assignedTeam: a.assignedTeam, assignedAt: a.assignedAt, closeNote: note, closedAt: closedAt }),
+        file: { name: file.name, mimeType: reportMime(file), data: data }
+      } }));
+    };
+    reader.onerror = function () {
+      u.saving = false; u.uploading = false; u.error = "อ่านไฟล์ไม่สำเร็จ";
+      renderTable();
+    };
+    reader.readAsDataURL(file);
+  }
+
+  function onAlertClosed(e) {
+    var d = e.detail || {};
+    var a = findAlert(d.alertId), u = uiOf(d.alertId);
+    u.saving = false; u.uploading = false;
+    if (!a) return;
+    if (d.ok) {
+      a.status = "closed"; a.closeNote = String(u.note || "").trim(); a.closedAt = u.pendingClosedAt || formatThaiDateTime(new Date());
+      a.reportFileName = d.reportFileName; a.reportFileUrl = d.reportFileUrl;
+      u.closing = false; u.note = ""; u.file = null; u.error = "";
+    } else {
+      u.error = "ปิดเคสไม่สำเร็จ: " + (d.error || "ไม่ทราบสาเหตุ");
+    }
+    renderTable();
   }
 
   function onCasesReady(detail) {
@@ -305,6 +381,7 @@
     document.addEventListener("aidsrp:cases-loading", function () { data.loaded = false; renderTable(); });
     document.addEventListener("aidsrp:cases-ready", function (e) { onCasesReady(e.detail || {}); });
     document.addEventListener("aidsrp:state-saved", onStateSaved);
+    document.addEventListener("aidsrp:alert-closed", onAlertClosed);
     renderTable();
     if (window.AidsrpCases && window.AidsrpCases.last) onCasesReady(window.AidsrpCases.last);
   }
