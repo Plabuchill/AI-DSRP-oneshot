@@ -1064,37 +1064,60 @@
   }
 
   // พิมพ์ / บันทึก PDF — หน้าต่างใหม่ A4 แนวตั้ง: ใบขออนุมัติของแต่ละทีม ตามด้วยแผนปฏิบัติงานของทีมนั้น (แนบท้าย)
+  // พื้นที่พิมพ์ A4 หลังหักขอบ (บน/ล่าง 1.5 ซม., ซ้าย 2 ซม., ขวา 3 ซม.) = 160 x 267 มม. — ย่อ (zoom) ใบที่ล้นให้พอดี 1 หน้า
+  function fitApprovalFormsToPage(doc) {
+    var probe = doc.createElement("div");
+    probe.style.cssText = "position:absolute;visibility:hidden;width:160mm;height:267mm";
+    doc.body.appendChild(probe);
+    var maxW = probe.offsetWidth, maxH = probe.offsetHeight - 4;
+    doc.body.removeChild(probe);
+    Array.prototype.forEach.call(doc.querySelectorAll(".ap-form"), function (f) {
+      f.style.zoom = "";
+      var scale = Math.min(1, maxH / f.scrollHeight, maxW / f.scrollWidth);
+      if (scale < 1) f.style.zoom = String(Math.floor(scale * 1000) / 1000);
+    });
+  }
+
   function printApproval() {
     if (!confirmedPlan || !confirmedPlan.sheets.length) return;
     var w = window.open("", "_blank");
     if (!w) { els.approvalStatus.textContent = "เบราว์เซอร์บล็อกหน้าต่างพิมพ์ — อนุญาตป๊อปอัปสำหรับเว็บนี้แล้วลองอีกครั้ง"; return; }
+    // หน้ากระดาษตามที่ผู้ใช้กำหนด (2026-12-10): A4 ขอบบน 1.5 ซม. ขวา 3 ซม. ล่าง 1.5 ซม. ซ้าย 2 ซม.
+    // ตัวอักษร TH SarabunPSK 16 pt (ถ้าเครื่องไม่มี ใช้ TH Sarabun New / Sarabun แทน) — ใบขออนุมัติ 1 ใบต้องพอดี 1 หน้า
     var css =
-      "@page{size:A4 portrait;margin:14mm 16mm}body{font-family:'Sarabun','TH Sarabun New',Tahoma,sans-serif;color:#000;margin:0;font-size:12pt;line-height:1.55}" +
-      ".ap-form,.wp-sheet{page-break-after:always}.wp-sheet:last-child{page-break-after:auto}" +
-      ".ap-form{position:relative}.ap-logo{display:block;height:118px;margin:0 auto -6px}.ap-bill{position:absolute;right:0;top:0;border:1px solid #000;padding:4px 10px;font-weight:700;font-size:10.5pt;white-space:nowrap}" +
-      ".ap-title{text-align:center;font-weight:700;font-size:15pt;margin:0 0 12px}.ap-form p{margin:4px 0}.ap-ind{text-indent:3em}" +
-      ".ap-sec{margin-top:14px!important}.ap-fill{font-weight:700;border-bottom:1px dotted #000;padding:0 6px}" +
-      ".ap-box{display:inline-block;width:13px;height:13px;border:1.3px solid #000;line-height:13px;text-align:center;font-size:11pt;font-weight:700;vertical-align:-1px}" +
-      ".ap-fuel{margin:4px 0 4px 3em;border-collapse:collapse}.ap-fuel td{padding:2px 10px 2px 0;white-space:nowrap}" +
-      ".ap-sign{margin:18px 0 0 30%;line-height:1.8;white-space:nowrap}" +
-      ".wp-title{text-align:center;font-size:16pt;font-weight:700;border:1px solid #000;padding:6px;margin-bottom:6px}" +
-      ".wp-head-row{display:flex;align-items:baseline;margin-bottom:6px}.wp-team{color:#c00;font-weight:700;font-size:11pt;flex:1}" +
-      ".wp-date{font-size:14pt;font-weight:700;flex:2;text-align:center;padding-right:10%}" +
-      ".wp-table{width:100%;border-collapse:collapse;font-size:10pt}.wp-table th,.wp-table td{border:1px solid #000;padding:3px 4px;vertical-align:middle}" +
-      ".wp-table th{background:#dde8f6}.wp-c{text-align:center}.wp-sub{margin-top:4px}" +
-      ".wp-box{display:inline-block;width:16px;height:16px;border:1.5px solid #000;line-height:16px;font-weight:700}.wp-note{color:#c00;margin-top:6px;font-size:11pt}";
+      "@page{size:A4 portrait;margin:15mm 30mm 15mm 20mm}" +
+      "body{font-family:'TH SarabunPSK','TH Sarabun New','Sarabun',Tahoma,sans-serif;color:#000;margin:0;font-size:16pt;line-height:1.3}" +
+      ".ap-form,.wp-sheet{page-break-after:always;break-after:page}.wp-sheet:last-child{page-break-after:auto;break-after:auto}" +
+      ".ap-form{position:relative;width:160mm;overflow:hidden}" +
+      ".ap-logo{display:block;height:28mm;margin:0 auto 0}" +
+      ".ap-bill{position:absolute;right:0;top:0;border:1px solid #000;padding:2px 8px;font-weight:700;font-size:16pt;line-height:1.25;white-space:nowrap}" +
+      ".ap-title{text-align:center;font-weight:700;font-size:16pt;margin:2mm 0 3mm}.ap-form p{margin:0}.ap-ind{text-indent:2.5em}" +
+      ".ap-sec{margin-top:3mm!important}.ap-fill{font-weight:700;border-bottom:1px dotted #000;padding:0 4px}" +
+      ".ap-box{display:inline-block;width:0.7em;height:0.7em;border:1.2px solid #000;line-height:0.7em;text-align:center;font-weight:700;vertical-align:-0.05em}" +
+      ".ap-fuel{margin:0 0 0 2.5em;border-collapse:collapse}.ap-fuel td{padding:0 8px 0 0;white-space:nowrap}" +
+      ".ap-sign{margin:4mm 0 0 32%;line-height:1.3;white-space:nowrap}" +
+      ".wp-title{text-align:center;font-size:16pt;font-weight:700;border:1px solid #000;padding:4px;margin-bottom:4px}" +
+      ".wp-head-row{display:flex;align-items:baseline;margin-bottom:4px}.wp-team{color:#c00;font-weight:700;flex:1}" +
+      ".wp-date{font-weight:700;flex:2;text-align:center;padding-right:10%}" +
+      ".wp-table{width:100%;border-collapse:collapse;font-size:14pt;line-height:1.15}.wp-table th,.wp-table td{border:1px solid #000;padding:2px 3px;vertical-align:middle}" +
+      ".wp-table th{background:#dde8f6}.wp-c{text-align:center}.wp-sub{margin-top:2px}" +
+      ".wp-box{display:inline-block;width:0.8em;height:0.8em;border:1.5px solid #000;line-height:0.8em;font-weight:700}.wp-note{color:#c00;margin-top:4px;font-size:14pt}";
     var body = confirmedPlan.sheets.map(function (sh, i) {
       return approvalFormHtml(sh, confirmedPlan.date) + wpSheetHtml(sh, i, false, confirmedPlan.date);
     }).join("");
-    w.document.write('<!doctype html><html lang="th"><head><meta charset="utf-8"><title>ขออนุมัติเบิกน้ำมัน ' +
+    w.document.write('<!doctype html><html lang="th"><head><meta charset="utf-8">' +
+      '<link href="https://fonts.googleapis.com/css2?family=Sarabun:wght@400;700&display=swap" rel="stylesheet"><title>ขออนุมัติเบิกน้ำมัน ' +
       escapeHtml(formatThaiDateFull(confirmedPlan.date)) + "</title><style>" + css + "</style></head><body>" + body + "</body></html>");
     w.document.close();
     w.focus();
-    // รอตราเทศบาลโหลดก่อนสั่งพิมพ์ (ไม่งั้นอาจพิมพ์ออกมาไม่มีตรา)
+    // รอตราเทศบาล + ฟอนต์โหลดก่อน แล้วย่อใบขออนุมัติที่ยาวเกิน 1 หน้าให้พอดีหน้าเดียว แล้วจึงสั่งพิมพ์
     var imgs = Array.prototype.slice.call(w.document.images);
     Promise.all(imgs.map(function (im) {
       return im.complete ? null : new Promise(function (res) { im.onload = im.onerror = res; });
-    })).then(function () { setTimeout(function () { w.print(); }, 200); });
+    }).concat([w.document.fonts && w.document.fonts.ready ? w.document.fonts.ready : null])).then(function () {
+      fitApprovalFormsToPage(w.document);
+      setTimeout(function () { w.print(); }, 200);
+    });
   }
 
   /* ---------------------------------------------------------
