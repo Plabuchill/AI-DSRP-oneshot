@@ -6,7 +6,7 @@
 <title>ASM Coordination — AI-DSRP</title>
 <link rel="stylesheet" href="styles.css">
 </head>
-<body>
+<body data-case-window-days="0">
 <div class="page-shell">
 <div class="app-layout">
 
@@ -102,7 +102,7 @@
         </h2>
         <button type="button" class="btn btn-outline btn-sm" id="btn-asm-queue-refresh">โหลดใหม่</button>
       </div>
-      <p class="body-secondary">ตารางพ่นมาจากหน้า Control Plan (เคสไข้เลือดออก, Day 0 = วันที่รับแจ้ง) — แจ้งกลุ่ม LINE ของ อสม. แต่ละชุมชน: แจ้งเคสใหม่ตอนยืนยันเคส แล้วครั้งที่ 1-2 ก่อนพ่นยา Day 1 / Day 7 หนึ่งวัน (ส่งอัตโนมัติ 16:00 น.)
+      <p class="body-secondary">ตารางพ่นมาจากทะเบียนผู้ป่วยและแผนควบคุมโรค (เคสไข้เลือดออก, Day 0 = วันที่รับแจ้ง) — แจ้งกลุ่ม LINE ของ อสม. แต่ละชุมชน: แจ้งเคสใหม่ตอนยืนยันเคส แล้วครั้งที่ 1-2 ก่อนพ่นยา Day 1 / Day 7 หนึ่งวัน (ส่งอัตโนมัติ 16:00 น.)
         ผูกกลุ่มโดยเชิญบัญชี LINE OA เข้ากลุ่ม อสม. แล้วพิมพ์ <strong>ผูกชุมชน &lt;ชื่อชุมชน&gt;</strong> · ข้อความไม่มีชื่อผู้ป่วย/โรค</p>
       <p class="body-secondary" id="asm-queue-status" aria-live="polite">--</p>
 
@@ -132,6 +132,9 @@
   </div>
 </div>
 </div>
+<script src="register-fields.js"></script>
+<script src="team-routing.js"></script>
+<script type="module" src="sheet-cases.js"></script>
 <script type="module" src="asm-queue.js"></script>
 <script type="module" src="auth-guard.js"></script>
 </body>

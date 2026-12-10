@@ -1,7 +1,8 @@
 // คิวแจ้ง อสม. (FEAT-ASM-04) — ข้อมูลจริงจาก Worker (/asm/queue) แทนตารางจำลองเดิม — ต่อเคสไข้เลือดออก:
 // แจ้งเคสใหม่ (ไม่นับครั้ง — ส่งจากหน้า Case Intake ตอนกดยืนยัน), ครั้งที่ 1 พ่นยา Day 1, ครั้งที่ 2 พ่นยา Day 7
 // (Worker ส่งอัตโนมัติทุกวัน 16:00 น. ก่อนวันพ่น 1 วัน) ปุ่ม "ส่งตอนนี้" ใช้กับรอบที่พ่นวันนี้/ส่งซ้ำ
-// "แก้วันที่" เลื่อนวันพ่นของรอบได้ (เผื่อเลื่อนกำหนด) — ปกติคงวันเดิม = วันพบเคส + Day
+// "แก้วันที่" เลื่อนวันพ่นของรอบได้ (เผื่อเลื่อนกำหนด) — ปกติคงวันเดิม = วันที่รับแจ้ง (Day 0) + Day
+// เปิดหน้านี้แล้วอัปเดตคิวจากทะเบียนผู้ป่วยเอง (sheet-cases.js -> aidsrp:cases-ready)
 
 import { callWorker } from "./worker-client.js";
 
@@ -171,6 +172,88 @@ els.body.addEventListener("click", async function (e) {
     btn.textContent = "ส่งตอนนี้";
   }
 });
-els.refresh.addEventListener("click", load);
+els.refresh.addEventListener("click", function () {
+  if (window.AidsrpCases && window.AidsrpCases.reload) window.AidsrpCases.reload(); else load();
+});
+
+/* ---------------------------------------------------------
+   อัปเดตคิวจากทะเบียนผู้ป่วยโดยตรง (ผู้ใช้กำหนด 2026-12-10) — ไม่ต้องรอเปิดหน้า Control Plan
+   กฎเดียวกับ syncAsmSchedule() ใน control-plan.js: เคสไข้เลือดออก (26/27/66), Day 0 = วันที่รับแจ้ง,
+   จุดที่ใช้ในแผน (ยังไม่เคยบันทึกแผน = ทุกจุด), ยังพ่นไม่ครบ Day 0/1/7 — นอกนั้นสั่งลบออกจากคิว
+   จุดที่พ้น Day 7 แล้วไม่ส่งและไม่ลบ (Worker ลบเองตามวันพ่นจริง)
+   --------------------------------------------------------- */
+const ASM_SPRAY_DISEASES = ["26", "27", "66"];
+function ymdOf(d) {
+  return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
+}
+function scheduleFromRegister(detail) {
+  const T = window.AidsrpTeams;
+  const planByKey = {};
+  ((detail.state && detail.state.controlPlan) || []).forEach(function (r) { if (r.planKey) planByKey[r.planKey] = r; });
+  const today = new Date(); today.setHours(0, 0, 0, 0);
+  const entries = [], remove = [];
+  (detail.cases || []).forEach(function (c) {
+    const row = c.row || {};
+    const base = c.received || c.found || c.onset;
+    const day0 = base ? new Date(base.getFullYear(), base.getMonth(), base.getDate()) : null;
+    if (day0 && new Date(day0.getFullYear(), day0.getMonth(), day0.getDate() + 7) < today) return;
+    const workCommunity = row.workCommunity || "";
+    const hasWork = !!(c.workplace || c.work || workCommunity);
+    const h = String(c.community || "").trim();
+    const homeOutside = !!(h && T && !T.match({ community: h }));
+    const locs = (homeOutside && hasWork) ? [] : ["home"];
+    if (hasWork) locs.push("work");
+    let active = locs.filter(function (t) { const s = planByKey[c.caseId + ":" + t]; return !s || s.active === "Y"; });
+    if (!active.length && locs.length) active = [locs[0]];
+    locs.forEach(function (t) {
+      const planKey = c.caseId + ":" + t;
+      const saved = planByKey[planKey];
+      const done = { 0: !!saved && saved.day0Done === "Y", 1: !!saved && saved.day1Done === "Y", 7: !!saved && saved.day7Done === "Y" };
+      if (!day0 || ASM_SPRAY_DISEASES.indexOf(String(c.diseaseId || "")) === -1 || active.indexOf(t) === -1 || (done[0] && done[1] && done[7])) {
+        remove.push(planKey);
+        return;
+      }
+      const place = saved && saved.place;
+      const m = !T ? null : (t === "home"
+        ? T.match({ community: c.community, address: place || c.address })
+        : T.match({ community: workCommunity, address: place || c.workplace }));
+      const tm = String((saved && saved.time) || "08:00").split(":");
+      const coords = t === "home" ? c.home : c.work;
+      entries.push({
+        planKey: planKey,
+        community: m ? m.community : "",
+        place: t === "home" ? "บ้าน" : "ที่ทำงาน/เรียน",
+        foundDate: ymdOf(day0),
+        dayOffset: saved && saved.team ? (saved.dayOffset || "0") : "",
+        time: saved && saved.team ? (tm[0] || "08") + ":" + (tm[1] || "00") : "",
+        radius: (saved && parseInt(saved.radius, 10)) || 100,
+        lat: coords ? coords.lat : null, lng: coords ? coords.lng : null,
+        done: done
+      });
+    });
+  });
+  return { entries: entries, remove: remove };
+}
+
+let syncing = false;
+async function syncFromRegister(detail) {
+  if (syncing) return;
+  if (detail.error) { setStatus(detail.error, true); return; }
+  syncing = true;
+  setStatus("กำลังอัปเดตคิวจากทะเบียนผู้ป่วย...", false);
+  try {
+    const s = scheduleFromRegister(detail);
+    if (s.entries.length || s.remove.length) await callWorker("/asm/schedule", s);
+    await load();
+    setStatus(rows.length + " จุดพ่น · อัปเดตจากทะเบียนผู้ป่วยแล้ว (เคสไข้เลือดออก " + s.entries.length + " จุดที่ยังต้องแจ้ง) · ส่งอัตโนมัติทุกวัน 16:00 น. ก่อนวันพ่น 1 วัน", false);
+  } catch (err) {
+    setStatus("อัปเดตคิวจากทะเบียนผู้ป่วยไม่สำเร็จ: " + err.message, true);
+  } finally {
+    syncing = false;
+  }
+}
+
+document.addEventListener("aidsrp:cases-ready", function (e) { syncFromRegister(e.detail || {}); });
 
 load();
+if (window.AidsrpCases && window.AidsrpCases.last) syncFromRegister(window.AidsrpCases.last);
