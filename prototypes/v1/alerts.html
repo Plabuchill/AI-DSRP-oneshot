@@ -6,7 +6,7 @@
 <title>Alerts — AI-DSRP</title>
 <link rel="stylesheet" href="styles.css">
 </head>
-<body>
+<body data-case-window-days="0">
 <div class="page-shell">
 <div class="app-layout">
 
@@ -89,7 +89,8 @@
     <div class="page-header">
       <div class="page-header-title">
         <h1>Alert &amp; Response Management</h1>
-        <p class="body-secondary">ติดตามการแจ้งเตือนโรคระบาด มอบหมายทีมรับผิดชอบ อัปเดตสถานะ และบันทึกสรุปเมื่อปิดเคส (ข้อมูลจำลอง ต่อยอดจากการแจ้งเตือนใน Outbreak Dashboard)</p>
+        <p class="body-secondary">ติดตามการแจ้งเตือนจากทะเบียนผู้ป่วย — ผู้ป่วยรายใหม่ (เฝ้าระวัง) และกลุ่มเคส (วิกฤต) มอบหมายทีมรับผิดชอบ อัปเดตสถานะ และปิดเคสพร้อมบันทึกสรุป</p>
+        <p class="body-secondary" id="alerts-load-status" aria-live="polite">กำลังโหลดข้อมูล...</p>
       </div>
     </div>
 
@@ -133,9 +134,9 @@
           <thead>
             <tr>
               <th>โรค</th>
-              <th>พื้นที่ / จังหวัด</th>
+              <th>พื้นที่ / ชุมชน</th>
               <th>ความรุนแรง</th>
-              <th>เวลา</th>
+              <th>วันที่</th>
               <th>ข้อความแจ้งเตือน</th>
               <th>สถานะ</th>
               <th>ทีมที่มอบหมาย / การดำเนินการ</th>
@@ -155,13 +156,15 @@
   </main>
 
   <footer class="footer">
-    AI Disease Surveillance &amp; Response Platform — Prototype v1 · ข้อมูลทั้งหมดเป็นข้อมูลจำลองเพื่อการสาธิตเท่านั้น
-  </footer>
+    AI Disease Surveillance &amp; Response Platform — Prototype v1 · ข้อมูลจากทะเบียนผู้ป่วย (Google Sheet) ใช้ภายในหน่วยงานเท่านั้น</footer>
 
   </div>
 </div>
 </div>
+<script src="register-fields.js"></script>
+<script src="team-routing.js"></script>
 <script src="alerts.js"></script>
+<script type="module" src="sheet-cases.js"></script>
 <script type="module" src="auth-guard.js"></script>
 </body>
 </html>

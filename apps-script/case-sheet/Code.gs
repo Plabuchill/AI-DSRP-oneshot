@@ -264,6 +264,13 @@ var STATE_TABS = {
       ["day1Confirmed", "ยืนยันแผน Day 1"], ["day7Confirmed", "ยืนยันแผน Day 7"],
       ["updatedBy", "แก้ไขโดย"], ["updatedAt", "แก้ไขเมื่อ"]]
   },
+  // การแจ้งเตือนจากหน้า Alert & Response (ผู้ป่วยรายใหม่ = เฝ้าระวัง, กลุ่มเคส = วิกฤต) — ทีม/สถานะ/บันทึกปิดเคส
+  alerts: {
+    name: "การแจ้งเตือน", key: "alertId",
+    columns: [["alertId", "Alert ID"], ["type", "ประเภท"], ["caseIds", "Case ID"], ["disease", "โรค"], ["place", "พื้นที่"],
+      ["severity", "ความรุนแรง"], ["status", "สถานะ"], ["assignedTeam", "ทีมที่มอบหมาย"], ["assignedAt", "มอบหมายเมื่อ"],
+      ["closeNote", "บันทึกสรุปการปิดเคส"], ["closedAt", "ปิดเคสเมื่อ"], ["updatedBy", "แก้ไขโดย"], ["updatedAt", "แก้ไขเมื่อ"]]
+  },
   // รูปยืนยันการพ่นจากหน้า Field Tracking (ถ่ายจากมือถือ พร้อมพิกัด GPS/เวลาตอนถ่าย) — 1 แถวต่อรูป
   fieldPhotos: {
     name: "รูปภาคสนาม", key: "photoId",
