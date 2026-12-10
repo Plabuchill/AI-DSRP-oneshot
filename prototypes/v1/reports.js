@@ -3,7 +3,7 @@
    Reports — รายงานสรุปผู้บริหาร (รายวัน / รายสัปดาห์)
 
    ข้อมูลจริงจาก Google Sheet ผ่าน sheet-cases.js (event aidsrp:cases-ready) — ผู้ใช้กำหนด 2026-12-10:
-     - จำนวนเคส: แท็บ "ทะเบียนผู้ป่วย" นับตามวันที่รับแจ้ง (วันที่พบ/วันที่รับ) ในช่วงรายงาน
+     - จำนวนเคส: แท็บ "ทะเบียนผู้ป่วย" นับตามวันที่รับแจ้ง (ไม่มีค่าใช้วันพบผู้ป่วย) ในช่วงรายงาน เหมือน Dashboard
        เทียบกับช่วงก่อนหน้าที่ยาวเท่ากัน
      - พ่นแล้ว: แท็บ "แผนควบคุมโรค" (จุดที่ใช้ในแผน × รอบ Day 0/1/7 ที่ติ๊กพ่นแล้ว) — สถานะปัจจุบัน
      - รูปผ่าน QC: แท็บ "รูปภาคสนาม" ที่ถ่ายในช่วงรายงาน (พิกัดและเวลาตรง หรือตรวจสอบด้วยมือแล้ว)
@@ -82,7 +82,8 @@
     var x = startOfDay(d);
     return x >= from && x <= to;
   }
-  function reportedDate(c) { return c.found || c.onset || null; }
+  // วันที่รับแจ้ง (ไม่มีค่า -> วันพบผู้ป่วย) — เหมือนหน้า Dashboard (ผู้ใช้กำหนด 2026-12-10)
+  function reportedDate(c) { return c.received || c.found || null; }
 
   /* ---------- Metrics ---------- */
   function placeOf(c) {
@@ -113,7 +114,7 @@
     var places = cases.map(function (c) { return { c: c, p: placeOf(c) }; });
 
     var clusters = data.clusters.filter(function (cl) {
-      return cl.cases.some(function (c) { return inRange(reportedDate(c), r.from, r.to); }) || inRange(cl.lastOnset, r.from, r.to);
+      return cl.cases.some(function (c) { return inRange(reportedDate(c), r.from, r.to); });
     });
 
     var plan = ((data.state && data.state.controlPlan) || []).filter(function (row) { return row.active === "Y"; });
