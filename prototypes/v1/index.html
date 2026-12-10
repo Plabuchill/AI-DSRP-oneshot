@@ -109,7 +109,17 @@
           <option value="7">7 วันล่าสุด</option>
           <option value="14" selected>14 วันล่าสุด</option>
           <option value="30">30 วันล่าสุด</option>
+          <option value="custom">กำหนดเอง (เลือกวันที่เริ่ม-สิ้นสุด)</option>
         </select>
+      </div>
+      <div class="filter-field" id="filter-custom-range" hidden style="display:none">
+        <label for="filter-from">วันที่เริ่ม – วันที่สิ้นสุด (วันเริ่มป่วย)</label>
+        <div class="filter-date-pair">
+          <input type="date" id="filter-from" aria-label="วันที่เริ่ม">
+          <span aria-hidden="true">–</span>
+          <input type="date" id="filter-to" aria-label="วันที่สิ้นสุด">
+        </div>
+        <span class="body-secondary upload-ocr-status-error" id="filter-range-error" aria-live="polite"></span>
       </div>
       <div class="filter-meta">
         <button type="button" class="filter-reset-btn" id="btn-reset-filters">ล้างตัวกรอง</button>

@@ -2846,3 +2846,17 @@ main.content-wrap {
 .ap-form .ap-oneline { white-space: nowrap; overflow-x: auto; }
 .ap-form .ap-fillrow { display: flex; align-items: baseline; white-space: nowrap; padding-left: 3em; }
 .ap-form .ap-dotfill { flex: 1; border-bottom: 1.5px dotted #000; margin: 0 4px; min-width: 60px; }
+
+/* Dashboard — ช่วงวันที่กำหนดเอง */
+.filter-date-pair { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.filter-date-pair input[type="date"] {
+  font-family: var(--font-family);
+  font-size: var(--fs-small);
+  color: var(--color-text-primary);
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-control);
+  padding: 7px 8px;
+  min-width: 0;
+}
+.filter-date-pair input[type="date"]:focus { border-color: var(--color-primary); outline: 2px solid var(--color-primary); outline-offset: -1px; }
