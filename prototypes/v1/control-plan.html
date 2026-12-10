@@ -106,6 +106,20 @@
         <span class="body-secondary">มอบหมายทีมพ่น กำหนดวันปฏิบัติงาน (Day 0/1/7) และขั้นตอนพ่น/ป้องกัน ให้นักวิชาการตรวจสอบและแก้ไขต่อก่อนใช้งานจริง</span>
       </div>
 
+      <!-- จุดพ่นของแต่ละเคส (ย้ายมาจากส่วนใบขออนุมัติ 2026-12-10): เลือกจุด/รัศมี/ชนิดน้ำมันก่อนสร้างแผน -->
+      <h3 class="area-select-subheading" style="margin-top:4px;">1. จุดพ่นของแต่ละเคส</h3>
+      <p class="body-secondary">การ์ดละ 1 จุด (ที่อยู่ / ที่ทำงาน-เรียน) — กด "ใช้ในแผน" เพื่อเลือกจุด แก้ที่อยู่ รัศมี และชนิดน้ำมันได้ก่อนสร้างร่างแผน</p>
+      <div class="area-select-list no-print" id="area-select-list"></div>
+      <p class="area-select-summary no-print" id="area-select-summary">--</p>
+      <div class="minimap-panel no-print">
+        <p class="body-secondary" style="margin-bottom:8px;">แผนที่ตำแหน่งที่เลือกไว้ข้างบน (OpenStreetMap) — วงรัศมีพ่นเป็นระยะจริงตามรัศมีที่เลือกต่อรายการ</p>
+        <div class="spotmap-wrap spotmap-leaflet" id="control-plan-mini-map-wrap" role="region" aria-label="แผนที่ตำแหน่งและรัศมีที่เลือกพ่นสารเคมี (OpenStreetMap)"></div>
+        <div class="region-legend">
+          <div class="region-legend-item"><span class="pin-dot pin-normal"></span>ที่อยู่ (บ้าน)</div>
+          <div class="region-legend-item"><span class="pin-dot pin-adjusted"></span>สถานที่ทำงาน/เรียน</div>
+        </div>
+      </div>
+      <h3 class="area-select-subheading" style="margin-top:16px;">2. ตารางนัดพ่นและร่างแผน</h3>
       <!-- รอบ 14: date filter — highlights any workplan row whose
            computed Day 0/1/7 date matches the chosen date, plus a text
            summary of who's due that day. Purely additive: does not hide
@@ -149,7 +163,7 @@
            above because they're marked "พ่นแล้ว" for all of Day 0/1/7 —
            shown regardless of the due-date filter's state. -->
       <p class="area-select-summary" id="workplan-hidden-note"></p>
-      <p class="area-select-summary">แต่ละจุดควบคุมโรค (ที่อยู่/ที่ทำงาน ต่อเคส) มี 1 แถวเสมอ — เคสที่เปิดใช้ทั้ง 2 ตำแหน่งพร้อมกันในส่วน "ร่างใบขออนุมัติเบิกน้ำมัน/น้ำยาเคมี" ด้านล่างจะมี 2 แถวแยกกัน — เลือกทีมพ่นที่รับผิดชอบเองได้ (ทีมเดียวรับได้หลายเคส) วันพ่นเลือกได้ Day 0 (วันพบเคส) / Day 1 / Day 7 ตามมาตรฐานควบคุมไข้เลือดออก โดยระบบคำนวณวันที่ไทยจริงให้จากวันพบเคสของแต่ละเคส ตารางจัดกลุ่มตามทีมพ่น (ทีม 1 → 4) ก่อน แล้วเรียงตามวันที่/เวลาน้อยไปมากภายในทีมเดียวกัน — แก้ไขทีม/วันพ่น/เวลาแล้วตารางจะจัดกลุ่มและเรียงลำดับใหม่ให้ทันที ติ๊กช่อง "สถานะพ่นแล้ว" ครบทั้ง Day 0/1/7 เมื่อไร แถวนั้นจะถูกซ่อนออกจากตารางโดยอัตโนมัติ</p>
+      <p class="area-select-summary">แต่ละจุดควบคุมโรค (ที่อยู่/ที่ทำงาน ต่อเคส) มี 1 แถวเสมอ — เคสที่ใช้ทั้ง 2 จุด (การ์ดที่อยู่ + การ์ดที่ทำงาน ด้านบน) จะมี 2 แถวแยกกัน — เลือกทีมพ่นที่รับผิดชอบเองได้ (ทีมเดียวรับได้หลายเคส) วันพ่นเลือกได้ Day 0 (วันพบเคส) / Day 1 / Day 7 ตามมาตรฐานควบคุมไข้เลือดออก โดยระบบคำนวณวันที่ไทยจริงให้จากวันพบเคสของแต่ละเคส ตารางจัดกลุ่มตามทีมพ่น (ทีม 1 → 4) ก่อน แล้วเรียงตามวันที่/เวลาน้อยไปมากภายในทีมเดียวกัน — แก้ไขทีม/วันพ่น/เวลาแล้วตารางจะจัดกลุ่มและเรียงลำดับใหม่ให้ทันที ติ๊กช่อง "สถานะพ่นแล้ว" ครบทั้ง Day 0/1/7 เมื่อไร แถวนั้นจะถูกซ่อนออกจากตารางโดยอัตโนมัติ</p>
 
       <div class="report-controls">
         <button type="button" class="btn btn-primary" id="btn-generate-workplan">สร้างร่างแผนปฏิบัติงาน</button>
@@ -172,20 +186,14 @@
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M7 2h8l4 4v16H7a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2Z"></path><path d="M15 2v4h4"></path><path d="M9 13h6M9 17h6"></path></svg>
           ร่างใบขออนุมัติเบิกน้ำมัน/น้ำยาเคมี
         </h2>
-        <span class="body-secondary">แต่ละเคสขึ้นชื่อ-สกุลผู้ป่วยนำหน้าเสมอ — เปิดใช้แท็บ "ชุมชน (ที่อยู่)" และ/หรือ "ชุมชน (ที่ทำงาน)" ต่อเคสได้ทั้งคู่พร้อมกัน (อย่างน้อยต้องเปิด 1 แท็บเสมอ) แล้วกรอก/แก้ไขที่อยู่ เลขที่ หรือสถานที่ทำงาน/เรียนได้จริงแยกกันคนละชุด ระบบจะช่วยร่างเอกสารขออนุมัติจากข้อมูลที่กรอกไว้</span>
+        <span class="body-secondary">สรุปจากร่างแผนปฏิบัติงานที่ยืนยันแล้วเท่านั้น — ยืนยันแผนด้านบนก่อน แล้วรายการจุดพ่นและใบขออนุมัติจะขึ้นที่นี่</span>
       </div>
 
-      <div class="area-select-list no-print" id="area-select-list"></div>
-      <p class="area-select-summary no-print" id="area-select-summary">--</p>
-
-      <div class="minimap-panel no-print">
-        <p class="body-secondary" style="margin-bottom:8px;">แผนที่ตำแหน่งที่เลือกไว้ข้างบน (OpenStreetMap) — วงรัศมีพ่นเป็นระยะจริงตามรัศมีที่เลือกต่อรายการ</p>
-        <div class="spotmap-wrap spotmap-leaflet" id="control-plan-mini-map-wrap" role="region" aria-label="แผนที่ตำแหน่งและรัศมีที่เลือกพ่นสารเคมี (OpenStreetMap)"></div>
-        <div class="region-legend">
-          <div class="region-legend-item"><span class="pin-dot pin-normal"></span>ที่อยู่ (บ้าน)</div>
-          <div class="region-legend-item"><span class="pin-dot pin-adjusted"></span>สถานที่ทำงาน/เรียน</div>
-        </div>
+      <div id="approval-source" class="no-print" aria-live="polite">
+        <p class="area-select-summary">ยังไม่มีแผนปฏิบัติงานที่ยืนยันแล้ว — สร้างร่างแผนด้านบนแล้วกด "ยืนยันใช้แผนนี้"</p>
       </div>
+
+
 
       <div class="report-controls no-print">
         <button type="button" class="btn btn-primary" id="btn-generate-approval" disabled>สร้างร่างเอกสาร</button>
