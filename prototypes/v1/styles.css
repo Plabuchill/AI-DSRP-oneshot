@@ -2841,3 +2841,8 @@ main.content-wrap {
 /* Field Tracking — ปุ่มในการ์ดรูปไม่ตัดบรรทัด */
 .photo-card-actions { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
 .photo-card-actions .btn, .photo-card-actions .badge { white-space: nowrap; }
+
+/* ใบขออนุมัติ — บรรทัดส่วนราชการอยู่บรรทัดเดียว (บนจอเลื่อนได้ ฉบับพิมพ์ย่อให้พอดี) */
+.ap-form .ap-oneline { white-space: nowrap; overflow-x: auto; }
+.ap-form .ap-fillrow { display: flex; align-items: baseline; white-space: nowrap; padding-left: 3em; }
+.ap-form .ap-dotfill { flex: 1; border-bottom: 1.5px dotted #000; margin: 0 4px; min-width: 60px; }

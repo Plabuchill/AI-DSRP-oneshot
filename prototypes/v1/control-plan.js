@@ -992,12 +992,12 @@
       '<div class="ap-bill">บิลที่ ' + AP_DOTS_SHORT + '<br>เล่มที่/เลขที่ ' + AP_DOTS_SHORT + "</div>" +
       '<img class="ap-logo" src="' + AP_LOGO_URL + '" alt="ตราเทศบาลนครเชียงราย">' +
       '<div class="ap-title">บันทึกขออนุมัติจัดซื้อน้ำมันเชื้อเพลิง/แก็ส</div>' +
-      "<p><b>ส่วนราชการ</b> <u>กองการแพทย์ กลุ่มงานเวชกรรมสังคม งานป้องกันและควบคุมโรคติดต่อและโรคไม่ติดต่อ โทร 0 5372 7189</u></p>" +
+      '<p class="ap-oneline"><b>ส่วนราชการ</b> <u>กองการแพทย์ กลุ่มงานเวชกรรมสังคม งานป้องกันและควบคุมโรคติดต่อและโรคไม่ติดต่อ โทร 0 5372 7189</u></p>' +
       "<p><b>ที่</b> ชร 52013.2/" + AP_DOTS + " <b>ลงวันที่</b> " + AP_DOTS + "</p>" +
       "<p><b>เรื่อง</b> ขออนุมัติจัดซื้อน้ำมันเชื้อเพลิงและหล่อลื่น โดยเฉพาะเจาะจง</p>" +
       "<p><b>เรียน</b> ผู้อำนวยการกองการแพทย์</p>" +
-      '<p class="ap-ind">ข้าพเจ้า ' + AP_DOTS + AP_DOTS + " พนักงานพ่นเคมี ได้ออกปฏิบัติงานพ่นเคมี</p>" +
-      '<p>โดยใช้เครื่อง <span class="ap-box"></span> หมอกควัน หมายเลข <span class="ap-box"></span> ULV หมายเลข 022/ 023/ 024/ 025/ 026/ 027/ 029/ 030/ 031</p>' +
+      '<p class="ap-fillrow">ข้าพเจ้า<span class="ap-dotfill"></span>พนักงานพ่นเคมี ได้ออกปฏิบัติงานพ่นเคมี</p>' +
+      '<p class="ap-oneline">โดยใช้เครื่อง <span class="ap-box"></span> หมอกควัน หมายเลข <span class="ap-box"></span> ULV หมายเลข 022/ 023/ 024/ 025/ 026/ 027/ 029/ 030/ 031</p>' +
       '<p>ในการควบคุมการแพร่ระบาดของโรคไข้เลือดออก ทีม <span class="ap-fill">' + sheet.teamId + '</span> วันที่ <span class="ap-fill">' +
         escapeHtml(formatThaiDateFull(date)) + '</span> จำนวน <span class="ap-fill">' + sheet.rows.length + "</span> แห่ง</p>" +
       "<p>รายละเอียดตามแผนปฏิบัติงานแนบท้าย</p>" +
@@ -1071,6 +1071,12 @@
     doc.body.appendChild(probe);
     var maxW = probe.offsetWidth, maxH = probe.offsetHeight - 4;
     doc.body.removeChild(probe);
+    // บรรทัด "ส่วนราชการ ..." ให้อยู่บรรทัดเดียว: ถ้ายาวเกินความกว้างพิมพ์ ลดขนาดตัวอักษรเฉพาะบรรทัดนี้ให้พอดี
+    Array.prototype.forEach.call(doc.querySelectorAll(".ap-oneline"), function (el) {
+      el.style.fontSize = "";
+      var size = parseFloat(doc.defaultView.getComputedStyle(el).fontSize);
+      if (el.scrollWidth > maxW) el.style.fontSize = (Math.floor(size * maxW / el.scrollWidth * 10) / 10) + "px";
+    });
     Array.prototype.forEach.call(doc.querySelectorAll(".ap-form"), function (f) {
       f.style.zoom = "";
       var scale = Math.min(1, maxH / f.scrollHeight, maxW / f.scrollWidth);
@@ -1091,7 +1097,8 @@
       ".ap-form{position:relative;width:160mm;overflow:hidden}" +
       ".ap-logo{display:block;height:28mm;margin:0 auto 0}" +
       ".ap-bill{position:absolute;right:0;top:0;border:1px solid #000;padding:2px 8px;font-weight:700;font-size:16pt;line-height:1.25;white-space:nowrap}" +
-      ".ap-title{text-align:center;font-weight:700;font-size:16pt;margin:2mm 0 3mm}.ap-form p{margin:0}.ap-ind{text-indent:2.5em}" +
+      ".ap-oneline{white-space:nowrap}.ap-fillrow{display:flex;align-items:baseline;white-space:nowrap;padding-left:2.5em}" +
+      ".ap-dotfill{flex:1;border-bottom:1.5px dotted #000;margin:0 4px;min-width:20mm}.ap-title{text-align:center;font-weight:700;font-size:16pt;margin:2mm 0 3mm}.ap-form p{margin:0}.ap-ind{text-indent:2.5em}" +
       ".ap-sec{margin-top:3mm!important}.ap-fill{font-weight:700;border-bottom:1px dotted #000;padding:0 4px}" +
       ".ap-box{display:inline-block;width:0.7em;height:0.7em;border:1.2px solid #000;line-height:0.7em;text-align:center;font-weight:700;vertical-align:-0.05em}" +
       ".ap-fuel{margin:0 0 0 2.5em;border-collapse:collapse}.ap-fuel td{padding:0 8px 0 0;white-space:nowrap}" +
