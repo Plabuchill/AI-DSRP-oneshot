@@ -165,6 +165,9 @@ document.addEventListener("aidsrp:reload-cases", load);
 
 // ตัวเลือกช่วงเวลา (ถ้าหน้ามี <select id="case-window-select">) — ค่าเริ่มต้น 28 วันล่าสุด
 function initWindowSelect() {
+  // หน้าที่ต้องการเคสทั้งหมด (Dashboard) ตั้ง <body data-case-window-days="0">
+  const preset = document.body && document.body.getAttribute("data-case-window-days");
+  if (preset !== null && preset !== undefined) windowDays = parseInt(preset, 10) || 0;
   const sel = document.getElementById("case-window-select");
   if (!sel) return;
   sel.innerHTML = WINDOW_OPTIONS.map(function (o) {

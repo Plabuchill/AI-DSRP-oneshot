@@ -6,7 +6,7 @@
 <title>Outbreak Dashboard — AI-DSRP</title>
 <link rel="stylesheet" href="styles.css">
 </head>
-<body>
+<body data-case-window-days="0">
 <div class="page-shell">
 <div class="app-layout">
 
@@ -89,7 +89,8 @@
     <div class="page-header">
       <div class="page-header-title">
         <h1>Outbreak Dashboard</h1>
-        <p class="body-secondary">ภาพรวมการเฝ้าระวังโรคระบาดในเขตเทศบาลแบบเรียลไทม์ (ข้อมูลจำลอง)</p>
+        <p class="body-secondary">ภาพรวมการเฝ้าระวังโรคระบาดในเขตเทศบาล จากทะเบียนผู้ป่วย (Google Sheet)</p>
+        <p class="body-secondary" id="dashboard-load-status" aria-live="polite">กำลังโหลดข้อมูล...</p>
       </div>
     </div>
 
@@ -120,11 +121,11 @@
     <section class="stat-tile-grid" aria-label="สถิติผู้ป่วยสรุป">
       <div class="stat-tile tone-accent-tint">
         <span class="stat-tile-value" id="stat-new-total">--</span>
-        <span class="stat-tile-label">รายใหม่วันนี้</span>
+        <span class="stat-tile-label">รายใหม่วันนี้ (รับแจ้ง)</span>
       </div>
       <div class="stat-tile tone-secondary-tint">
         <span class="stat-tile-value" id="stat-new-out">--</span>
-        <span class="stat-tile-label">รายใหม่นอกพื้นที่</span>
+        <span class="stat-tile-label">รายใหม่วันนี้ นอกพื้นที่</span>
       </div>
       <div class="stat-tile tone-primary-tint">
         <span class="stat-tile-value" id="stat-cum-in">--</span>
@@ -141,8 +142,9 @@
     </section>
 
     <!-- อัตราป่วยต่อแสนประชากร + ตารางแยกตามเพศ -->
-    <section class="two-col-grid">
-      <div class="panel">
+    <section>
+      <!-- อัตราป่วยต่อแสนประชากร: ซ่อนไว้จนกว่าจะมีจำนวนประชากรจริง (ผู้ใช้กำหนด 2026-12-10) -->
+      <div class="panel" hidden style="display:none">
         <div class="panel-header">
           <h2>
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2v20M2 12h20"></path><circle cx="12" cy="12" r="9"></circle></svg>
@@ -250,7 +252,7 @@
         </div>
         <table class="data-table">
           <thead>
-            <tr><th>ช่วงอายุ</th><th>จำนวนเคส</th><th>ร้อยละ</th><th>อัตราป่วย/แสนปกครอง</th></tr>
+            <tr><th>ช่วงอายุ</th><th>จำนวนเคส</th><th>ร้อยละ</th></tr>
           </thead>
           <tbody id="age-table-body"></tbody>
         </table>
@@ -277,10 +279,10 @@
         <div class="panel-header">
           <h2>
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"></circle><path d="M12 3v9l6 3"></path></svg>
-            การวินิจฉัยโรค (DF/DHF)
+            การวินิจฉัยไข้เลือดออก (DF/DHF/DSS)
           </h2>
         </div>
-        <p class="body-secondary" id="diagnosis-pie-note" hidden>แสดงเมื่อเลือกตัวกรองโรคเป็นไข้เลือดออก (Dengue Fever) เท่านั้น</p>
+        <p class="body-secondary" id="diagnosis-pie-note" hidden>แสดงเมื่อตัวกรองโรคเป็น "ทุกโรค" หรือ "ไข้เลือดออก" เท่านั้น</p>
         <div class="pie-chart-row">
           <div class="pie-chart-svg" id="diagnosis-pie-wrap"></div>
           <div class="pie-legend" id="diagnosis-pie-legend"></div>
@@ -310,7 +312,7 @@
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s7-5.5 7-12a7 7 0 0 0-14 0c0 6.5 7 12 7 12Z"></path><circle cx="12" cy="10" r="2.5"></circle></svg>
           ชุมชนที่มีจำนวนเคสสูงสุด
         </h2>
-        <span class="body-secondary">Top 8 ชุมชนตามจำนวนเคสสะสม</span>
+        <span class="body-secondary">Top 8 ชุมชนตามจำนวนเคสในช่วงที่เลือก</span>
       </div>
       <table class="data-table">
         <thead>
@@ -326,12 +328,12 @@
         <div class="panel-header">
           <h2>
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1"></rect><rect x="14" y="3" width="7" height="7" rx="1"></rect><rect x="3" y="14" width="7" height="7" rx="1"></rect><rect x="14" y="14" width="7" height="7" rx="1"></rect></svg>
-            เขตบริการ — เรียงตามอัตราป่วย
+            เขตบริการ — เรียงตามจำนวนเคส
           </h2>
         </div>
         <table class="data-table">
           <thead>
-            <tr><th>เขตบริการ</th><th>จำนวนเคส</th><th>ประชากร</th><th>อัตราป่วย/แสนประชากร</th></tr>
+            <tr><th>เขตบริการ</th><th>จำนวนเคส</th><th>ร้อยละ</th></tr>
           </thead>
           <tbody id="service-zone-table-body"></tbody>
         </table>
@@ -341,7 +343,7 @@
         <div class="panel-header">
           <h2>
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"></circle><circle cx="12" cy="12" r="9"></circle></svg>
-            ป่วยจาก
+            ป่วยจาก (สาเหตุการป่วย 14 วัน)
           </h2>
         </div>
         <table class="data-table">
@@ -356,13 +358,15 @@
   </main>
 
   <footer class="footer">
-    จัดทำโดยกลุ่มงานเวชกรรมสังคม กองการแพทย์ — AI Disease Surveillance &amp; Response Platform (Prototype v1) · ข้อมูลทั้งหมดเป็นข้อมูลจำลองเพื่อการสาธิตเท่านั้น ไม่ใช่ข้อมูลผู้ป่วยจริง
+    จัดทำโดยกลุ่มงานเวชกรรมสังคม กองการแพทย์ — AI Disease Surveillance &amp; Response Platform (Prototype v1) · ข้อมูลจากทะเบียนผู้ป่วย (Google Sheet) — ข้อมูลส่วนบุคคล ใช้ภายในหน่วยงานเท่านั้น
   </footer>
 
   </div>
 </div>
 </div>
+<script src="register-fields.js"></script>
 <script src="script.js"></script>
+<script type="module" src="sheet-cases.js"></script>
 <script type="module" src="auth-guard.js"></script>
 </body>
 </html>

@@ -1,29 +1,17 @@
 /* =========================================================
    AI Disease Surveillance & Response Platform
-   Outbreak Dashboard — mock data + client-side filtering
+   Outbreak Dashboard — ข้อมูลจริงจากแท็บ "ทะเบียนผู้ป่วย" (Google Sheet)
+   โหลดผ่าน sheet-cases.js (event aidsrp:cases-ready) — ต้องโหลด register-fields.js ก่อน
    ========================================================= */
 (function () {
   "use strict";
-
-  /* ---------------------------------------------------------
-     Reference data
-     --------------------------------------------------------- */
-  var DISEASES = [
-    { id: "all", name: "ทุกโรค (All Diseases)" },
-    { id: "dengue", name: "ไข้เลือดออก (Dengue Fever)" },
-    { id: "influenza", name: "ไข้หวัดใหญ่ (Influenza)" },
-    { id: "covid19", name: "โควิด-19 (COVID-19)" },
-    { id: "hfmd", name: "มือ เท้า ปาก (HFMD)" },
-    { id: "foodpoison", name: "อาหารเป็นพิษ (Food Poisoning)" }
-  ];
 
   // เขตบริการของเทศบาล 4 เขต แต่ละเขตประกอบด้วยชุมชนย่อย (รวม 63 ชุมชน)
   // และทีมสอบสวนโรคที่รับผิดชอบแต่ละชุมชน (เขต 1-5 — ชื่อทีมตรงกับ convention
   // ที่ใช้อยู่แล้วใน case-intake.js/alerts.js: "ทีมสอบสวนโรค เขต N")
   // รอบ 21 (2026-08-23): แทนที่ REGIONS เดิม (6 ภาคทั่วประเทศ) ด้วยโครงสร้าง
   // เขตบริการ/ชุมชนของเทศบาลเดียว ให้ตรงกับหน้าอื่นทั้งหมดในระบบ
-  // รอบ 22 (2026-08-23): เพิ่ม `population` ต่อเขต (mock, 15,000-25,000) สำหรับ
-  // คำนวณอัตราป่วยต่อแสนประชากร
+  // population เดิมเป็นตัวเลขสมมติ — ยังไม่ใช้ (ซ่อนอัตราป่วยต่อแสนจนกว่าจะมีจำนวนประชากรจริง)
   var ZONES = [
     {
       id: "zone1",
@@ -122,1017 +110,508 @@
     return "ทีมสอบสวนโรค เขต " + teamId;
   }
 
-  // Baseline daily new-case level + per-zone multiplier + 14-day risk thresholds per disease.
-  var DISEASE_CONFIG = {
-    dengue: {
-      baseline: 6,
-      zoneFactor: { zone1: 1.1, zone2: 1.4, zone3: 1.6, zone4: 0.9 },
-      thresholds14: { warning: 60, danger: 110 }
-    },
-    influenza: {
-      baseline: 5,
-      zoneFactor: { zone1: 1.3, zone2: 1.1, zone3: 0.9, zone4: 0.8 },
-      thresholds14: { warning: 55, danger: 95 }
-    },
-    covid19: {
-      baseline: 4,
-      zoneFactor: { zone1: 0.8, zone2: 1.6, zone3: 1.2, zone4: 0.9 },
-      thresholds14: { warning: 45, danger: 80 }
-    },
-    hfmd: {
-      baseline: 2.5,
-      zoneFactor: { zone1: 1.0, zone2: 1.4, zone3: 1.0, zone4: 0.85 },
-      thresholds14: { warning: 30, danger: 55 }
-    },
-    foodpoison: {
-      baseline: 1.3,
-      zoneFactor: { zone1: 0.9, zone2: 1.2, zone3: 1.3, zone4: 0.85 },
-      thresholds14: { warning: 16, danger: 30 }
-    }
-  };
 
-  var DISEASE_IDS = Object.keys(DISEASE_CONFIG);
-  var DAYS_TOTAL = 30; // length of generated daily series (index 0 = 29 days ago ... index 29 = today)
-  var WEEKS_TOTAL = 52;
-
-  // Mock "today" — anchors the date-range label and the weekly trend chart's
-  // "current year" axis. Kept as a fixed constant so reloads stay stable.
-  var TODAY_DATE = new Date(2026, 7, 23);
+  /* ---------------------------------------------------------
+     ข้อมูลจริงจากแท็บ "ทะเบียนผู้ป่วย" (Google Sheet) ผ่าน sheet-cases.js
+     (event "aidsrp:cases-ready") — ผู้ใช้กำหนด 2026-12-10
+     - นับเคสตาม "วันที่เริ่มป่วย" (ตรงกับเดือน/สัปดาห์ที่ในทะเบียน) ยกเว้น "รายใหม่วันนี้" นับตามวันที่รับแจ้ง/วันพบผู้ป่วย
+     - เขตบริการของเคส: ชุมชน (ที่อยู่) ก่อน ถ้าที่อยู่นอกพื้นที่ใช้ชุมชน (ที่ทำงาน) — เหมือนการเลือกทีมสอบสวนโรค
+     - "นอกพื้นที่" = ชุมชน (ที่อยู่) ไม่อยู่ใน 63 ชุมชนของเทศบาล
+     - ระดับความเสี่ยงเขต: วิกฤต = มีกลุ่มเคส (≥2 ราย ห่างกัน ≤100 ม. เริ่มป่วยห่างกัน ≤14 วัน) ในช่วงที่เลือก,
+       เฝ้าระวัง = มีเคส, ปกติ = ไม่มีเคส
+     - อัตราป่วยต่อแสนประชากรซ่อนไว้จนกว่าจะมีจำนวนประชากรจริง
+     --------------------------------------------------------- */
+  var DENGUE_CODES = ["26", "27", "66"];
+  var DX_LABEL = { "66": "DF (ไข้เดงกี)", "26": "DHF (ไข้เลือดออก)", "27": "DSS (ไข้เลือดออกช็อก)" };
+  var DX_COLOR = { "66": "#8A9A5B", "26": "#C9A66B", "27": "#B5453A" };
+  var AGE_BINS = [[0, 4], [5, 14], [15, 24], [25, 34], [35, 44], [45, 54], [55, 64], [65, 200]];
   var THAI_MONTHS_ABBR = ["ม.ค.", "ก.พ.", "มี.ค.", "เม.ย.", "พ.ค.", "มิ.ย.", "ก.ค.", "ส.ค.", "ก.ย.", "ต.ค.", "พ.ย.", "ธ.ค."];
-
-  // รอบ 21: alert ทั้ง 8 รายการ อ้างอิงชุมชนจริงในเขตบริการ 1-4 แทนจังหวัดทั่วประเทศเดิม
-  var ALERTS = [
-    { id: 1, diseaseId: "dengue", zoneId: "zone3", community: "หนองบัว", severity: "danger", hoursAgo: 3,
-      message: "จำนวนผู้ป่วยไข้เลือดออกในชุมชนหนองบัวเพิ่มขึ้นเกิน 3 เท่าของค่าเฉลี่ย 7 วัน" },
-    { id: 2, diseaseId: "covid19", zoneId: "zone2", community: "ป่าตึงริมกก", severity: "warning", hoursAgo: 9,
-      message: "ตรวจพบคลัสเตอร์โควิด-19 ในสถานประกอบการย่านชุมชนป่าตึงริมกก จำนวน 14 ราย" },
-    { id: 3, diseaseId: "influenza", zoneId: "zone1", community: "วัดพระแก้ว", severity: "warning", hoursAgo: 27,
-      message: "โรงเรียนในชุมชนวัดพระแก้วรายงานนักเรียนป่วยไข้หวัดใหญ่ ปิด 5 ห้องเรียน" },
-    { id: 4, diseaseId: "hfmd", zoneId: "zone4", community: "หัวฝาย", severity: "warning", hoursAgo: 30,
-      message: "ศูนย์เด็กเล็กในชุมชนหัวฝายพบเด็กป่วยโรคมือ เท้า ปาก 12 รายภายในสัปดาห์เดียว" },
-    { id: 5, diseaseId: "dengue", zoneId: "zone2", community: "แควหวาย", severity: "danger", hoursAgo: 50,
-      message: "ชุมชนแควหวายยกระดับเป็นพื้นที่ระบาดไข้เลือดออก หลังพบผู้ป่วยสะสม 68 ราย" },
-    { id: 6, diseaseId: "foodpoison", zoneId: "zone3", community: "สันติสุข", severity: "warning", hoursAgo: 70,
-      message: "พบผู้ป่วยอาหารเป็นพิษหลังงานเลี้ยงในชุมชนสันติสุข จำนวน 22 ราย" },
-    { id: 7, diseaseId: "covid19", zoneId: "zone4", community: "หน้าศูนย์วิจัยพืชสวน", severity: "warning", hoursAgo: 130,
-      message: "พบผู้มาติดต่อราชการติดเชื้อโควิด-19 บริเวณชุมชนหน้าศูนย์วิจัยพืชสวน 7 ราย" },
-    { id: 8, diseaseId: "dengue", zoneId: "zone1", community: "เกาะลอย", severity: "danger", hoursAgo: 200,
-      message: "ยอดผู้ป่วยไข้เลือดออกสะสมในชุมชนเกาะลอยเกิน 150 ราย ยกระดับมาตรการเฝ้าระวังขั้นสูง" }
-  ];
-
-  /* ---------------------------------------------------------
-     รอบ 22 — mock proportions used to derive the additional
-     analytics panels below (gender / age / occupation / out-of-area
-     / DF-DHF split / weekly seasonality). All values are illustrative
-     mock ratios calibrated to look plausible, not real municipal data.
-     --------------------------------------------------------- */
-  var OUT_AREA_FRACTION = {
-    dengue: 0.18, influenza: 0.15, covid19: 0.20, hfmd: 0.16, foodpoison: 0.17
-  };
-
-  var GENDER_MALE_FRACTION = {
-    dengue: 0.57, influenza: 0.61, covid19: 0.55, hfmd: 0.63, foodpoison: 0.59
-  };
-
-  var AGE_BIN_LABELS = ["05-14 ปี", "15-24 ปี", "25-34 ปี", "35-44 ปี", "45-54 ปี"];
-  var AGE_BIN_RANGES = [[5, 14], [15, 24], [25, 34], [35, 44], [45, 54]];
-  // สัดส่วนประชากรตามช่วงอายุ เทียบกับประชากรรวมของเทศบาล (มิได้รวมเป็น 100%
-  // เพราะไม่รวมช่วง 0-4 ปีและ 55 ปีขึ้นไปที่ไม่อยู่ในตารางนี้)
-  var AGE_POPULATION_FRACTIONS = [0.14, 0.16, 0.18, 0.17, 0.15];
-
-  var AGE_GROUP_PROPORTIONS = {
-    dengue: [0.30, 0.28, 0.18, 0.14, 0.10],
-    influenza: [0.22, 0.20, 0.18, 0.20, 0.20],
-    covid19: [0.10, 0.22, 0.24, 0.22, 0.22],
-    hfmd: [0.55, 0.25, 0.10, 0.06, 0.04],
-    foodpoison: [0.12, 0.22, 0.22, 0.22, 0.22]
-  };
-
-  var OCCUPATION_ITEMS = [
-    { label: "รับจ้าง", fraction: 0.35 },
-    { label: "นักเรียน/นักศึกษา", fraction: 0.28 },
-    { label: "ค้าขาย", fraction: 0.16 },
-    { label: "ทหาร/ตำรวจ", fraction: 0.06 },
-    { label: "อื่นๆ", fraction: 0.15 }
-  ];
-
-  var DF_DHF_SPLIT = { df: 0.87, dhf: 0.13 };
-
-  // Seasonal profile per disease used by the weekly trend chart — peakWeek is
-  // the ISO-ish week (1-52) where the curve tops out (dengue peaks in the
-  // rainy season, ~ August), amp controls how pronounced the seasonality is.
-  var WEEKLY_SEASON_CONFIG = {
-    dengue: { peakWeek: 32, amp: 0.65, priorAmpFactor: 0.75, noiseAmp: 0.18 },
-    influenza: { peakWeek: 3, amp: 0.45, priorAmpFactor: 0.80, noiseAmp: 0.15 },
-    covid19: { peakWeek: 40, amp: 0.30, priorAmpFactor: 0.85, noiseAmp: 0.20 },
-    hfmd: { peakWeek: 24, amp: 0.40, priorAmpFactor: 0.80, noiseAmp: 0.16 },
-    foodpoison: { peakWeek: 16, amp: 0.35, priorAmpFactor: 0.80, noiseAmp: 0.22 }
-  };
-
-  /* ---------------------------------------------------------
-     Deterministic pseudo-random series generator
-     (stable across reloads — same seed always yields same data)
-     --------------------------------------------------------- */
-  function hashSeed(str) {
-    var h = 2166136261;
-    for (var i = 0; i < str.length; i++) {
-      h ^= str.charCodeAt(i);
-      h = (h * 16777619) >>> 0;
-    }
-    return h;
-  }
-
-  function mulberry32(seed) {
-    return function () {
-      seed |= 0;
-      seed = (seed + 0x6D2B79F5) | 0;
-      var t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
-      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-    };
-  }
-
-  function generateSeries(diseaseId, zoneId) {
-    var cfg = DISEASE_CONFIG[diseaseId];
-    var base = cfg.baseline * cfg.zoneFactor[zoneId];
-    var rng = mulberry32(hashSeed(diseaseId + "|" + zoneId));
-    var arr = [];
-    var val = base;
-    for (var i = 0; i < DAYS_TOTAL; i++) {
-      var noise = (rng() - 0.5) * base * 0.7;
-      val = val * 0.65 + (base + noise) * 0.35;
-      if (val < 0) val = 0;
-      arr.push(val);
-    }
-    return arr.map(function (v) { return Math.round(v); });
-  }
-
-  // Cache: seriesCache[diseaseId][zoneId] = number[30]
-  var seriesCache = {};
-  DISEASE_IDS.forEach(function (d) {
-    seriesCache[d] = {};
-    ZONES.forEach(function (z) {
-      seriesCache[d][z.id] = generateSeries(d, z.id);
-    });
-  });
-
-  function sumArrays(arrays, len) {
-    var out = new Array(len).fill(0);
-    arrays.forEach(function (a) {
-      for (var i = 0; i < len; i++) out[i] += a[i];
-    });
-    return out;
-  }
-
-  // Series for a disease filter ("all" = summed across all diseases) for one zone.
-  function seriesFor(diseaseId, zoneId) {
-    if (diseaseId === "all") {
-      return sumArrays(DISEASE_IDS.map(function (d) { return seriesCache[d][zoneId]; }), DAYS_TOTAL);
-    }
-    return seriesCache[diseaseId][zoneId];
-  }
-
-  function periodSum(series, rangeDays) {
-    var slice = series.slice(DAYS_TOTAL - rangeDays);
-    return slice.reduce(function (a, b) { return a + b; }, 0);
-  }
-
-  // "Active cases" snapshot: trailing 14-day sum scaled up slightly to represent
-  // an ongoing monitored caseload (not just new cases).
-  function activeCasesFor(diseaseId, zoneId) {
-    var series = seriesFor(diseaseId, zoneId);
-    return Math.round(periodSum(series, 14) * 1.15);
-  }
-
-  function newCasesTodayFor(diseaseId, zoneId) {
-    var series = seriesFor(diseaseId, zoneId);
-    return series[series.length - 1];
-  }
-
-  function thresholds14For(diseaseId) {
-    if (diseaseId === "all") {
-      var warning = 0, danger = 0;
-      DISEASE_IDS.forEach(function (d) {
-        warning += DISEASE_CONFIG[d].thresholds14.warning;
-        danger += DISEASE_CONFIG[d].thresholds14.danger;
-      });
-      return { warning: warning, danger: danger };
-    }
-    return DISEASE_CONFIG[diseaseId].thresholds14;
-  }
-
-  function riskLevelFor(diseaseId, zoneId, rangeDays) {
-    var series = seriesFor(diseaseId, zoneId);
-    var sum = periodSum(series, rangeDays);
-    var th = thresholds14For(diseaseId);
-    var scale = rangeDays / 14;
-    if (sum > th.danger * scale) return "danger";
-    if (sum > th.warning * scale) return "warning";
-    return "success";
-  }
-
   var RISK_RANK = { success: 0, warning: 1, danger: 2 };
   var RISK_LABEL = { success: "ปกติ", warning: "เฝ้าระวัง", danger: "วิกฤต" };
 
-  /* ---------------------------------------------------------
-     รอบ 22 — cumulative totals, population, weighted disease
-     averages (used to fold "all diseases" into a single number/array
-     for every stat that is only mocked per-disease)
-     --------------------------------------------------------- */
-  function cumulativeCasesFor(diseaseId, zoneIds, rangeDays) {
-    var total = 0;
-    zoneIds.forEach(function (zid) { total += periodSum(seriesFor(diseaseId, zid), rangeDays); });
-    return total;
-  }
-
-  function totalPopulationFor(zoneIds) {
-    return ZONES.filter(function (z) { return zoneIds.indexOf(z.id) !== -1; })
-      .reduce(function (sum, z) { return sum + z.population; }, 0);
-  }
-
-  function diseaseCaseWeight(diseaseId, zoneIds, rangeDays) {
-    return cumulativeCasesFor(diseaseId, zoneIds, rangeDays);
-  }
-
-  // Folds a per-disease mock value (scalar or array of the same length) into a
-  // single value for the current filter — case-count-weighted average across
-  // all diseases when state.disease === "all", otherwise the disease's own value.
-  function weightedDiseaseValue(diseaseId, zoneIds, rangeDays, valueFn) {
-    if (diseaseId !== "all") return valueFn(diseaseId);
-    var totalWeight = 0;
-    var acc = null;
-    DISEASE_IDS.forEach(function (d) {
-      var w = diseaseCaseWeight(d, zoneIds, rangeDays);
-      var v = valueFn(d);
-      totalWeight += w;
-      if (Array.isArray(v)) {
-        if (!acc) acc = v.map(function () { return 0; });
-        v.forEach(function (x, i) { acc[i] += x * w; });
-      } else {
-        acc = (acc || 0) + v * w;
-      }
-    });
-    if (totalWeight === 0) return valueFn(DISEASE_IDS[0]);
-    return Array.isArray(acc) ? acc.map(function (x) { return x / totalWeight; }) : acc / totalWeight;
-  }
-
-  // Largest-remainder rounding: distributes an integer `total` across
-  // `weights` proportionally, guaranteeing the rounded parts sum to `total`.
-  function roundDistribute(weights, total) {
-    var sumW = weights.reduce(function (a, b) { return a + b; }, 0);
-    if (sumW <= 0 || total <= 0) return weights.map(function () { return 0; });
-    var raw = weights.map(function (w) { return (w / sumW) * total; });
-    var rounded = raw.map(Math.floor);
-    var remainder = total - rounded.reduce(function (a, b) { return a + b; }, 0);
-    var fracOrder = raw.map(function (v, i) { return { i: i, frac: v - Math.floor(v) }; })
-      .sort(function (a, b) { return b.frac - a.frac; });
-    for (var k = 0; k < remainder; k++) {
-      rounded[fracOrder[k % fracOrder.length].i]++;
-    }
-    return rounded;
-  }
-
-  function thaiDatePart(d) {
-    return d.getDate() + " " + THAI_MONTHS_ABBR[d.getMonth()];
-  }
-
-  function formatThaiDateRange(start, end) {
-    var endBeYear = end.getFullYear() + 543;
-    var startBeYear = start.getFullYear() + 543;
-    if (start.getMonth() === end.getMonth() && startBeYear === endBeYear) {
-      return start.getDate() + " – " + thaiDatePart(end) + " " + endBeYear;
-    }
-    if (startBeYear === endBeYear) {
-      return thaiDatePart(start) + " – " + thaiDatePart(end) + " " + endBeYear;
-    }
-    return thaiDatePart(start) + " " + startBeYear + " – " + thaiDatePart(end) + " " + endBeYear;
-  }
-
-  /* ---------------------------------------------------------
-     รอบ 22 — weekly (52-week) series: current year vs. prior-year
-     "median" baseline, per disease/zone, for the seasonal trend chart
-     --------------------------------------------------------- */
-  function generateWeeklySeries(diseaseId, zoneId) {
-    var cfg = DISEASE_CONFIG[diseaseId];
-    var season = WEEKLY_SEASON_CONFIG[diseaseId];
-    var weeklyBase = cfg.baseline * 7 * cfg.zoneFactor[zoneId];
-    var rng = mulberry32(hashSeed("weekly|" + diseaseId + "|" + zoneId));
-    var current = [];
-    var prior = [];
-    for (var w = 1; w <= WEEKS_TOTAL; w++) {
-      var angle = 2 * Math.PI * (w - season.peakWeek) / WEEKS_TOTAL;
-      var weightCur = Math.max(0.15, 1 + season.amp * Math.cos(angle));
-      var weightPrior = Math.max(0.15, 1 + season.amp * season.priorAmpFactor * Math.cos(angle));
-      var noise = (rng() - 0.5) * season.noiseAmp * 2;
-      current.push(Math.max(0, Math.round(weeklyBase * weightCur * (1 + noise))));
-      prior.push(Math.max(0, Math.round(weeklyBase * weightPrior * 0.92)));
-    }
-    return { current: current, prior: prior };
-  }
-
-  var weeklyCache = {};
-  DISEASE_IDS.forEach(function (d) {
-    weeklyCache[d] = {};
-    ZONES.forEach(function (z) { weeklyCache[d][z.id] = generateWeeklySeries(d, z.id); });
+  function normCommunity(s) { return String(s || "").replace(/ชุมชน/g, "").replace(/\s+/g, ""); }
+  var COMMUNITY_INDEX = {};
+  ZONES.forEach(function (z) {
+    z.communities.forEach(function (c) { COMMUNITY_INDEX[normCommunity(c.name)] = { zoneId: z.id, zoneName: z.name, name: c.name, teamId: c.teamId }; });
   });
+  function lookupCommunity(name) { return name ? COMMUNITY_INDEX[normCommunity(name)] || null : null; }
 
-  function weeklySeriesFor(diseaseId, zoneId) {
-    if (diseaseId === "all") {
-      return {
-        current: sumArrays(DISEASE_IDS.map(function (d) { return weeklyCache[d][zoneId].current; }), WEEKS_TOTAL),
-        prior: sumArrays(DISEASE_IDS.map(function (d) { return weeklyCache[d][zoneId].prior; }), WEEKS_TOTAL)
-      };
-    }
-    return weeklyCache[diseaseId][zoneId];
-  }
+  function startOfDay(d) { var x = new Date(d.getTime()); x.setHours(0, 0, 0, 0); return x; }
+  function addDays(d, n) { return new Date(d.getFullYear(), d.getMonth(), d.getDate() + n); }
+  function sameDay(a, b) { return a && b && a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate(); }
 
-  function weeklyCombinedFor(diseaseId, zoneIds) {
+  /* ---------- State ---------- */
+  var data = { loaded: false, error: null, cases: [], excludedNoOnset: 0 };
+  var state = { disease: "all", zone: "all", range: 14, expandedZones: {} };
+
+  // แถวทะเบียน -> เคสสำหรับ Dashboard
+  function toDashCase(c) {
+    var row = c.row || {};
+    var home = lookupCommunity(c.community);
+    var work = home ? null : lookupCommunity(row.workCommunity);
+    var where = home || work;
+    var age = parseInt(row.age, 10);
+    var dengue = DENGUE_CODES.indexOf(String(c.diseaseId)) !== -1;
     return {
-      current: sumArrays(zoneIds.map(function (zid) { return weeklySeriesFor(diseaseId, zid).current; }), WEEKS_TOTAL),
-      prior: sumArrays(zoneIds.map(function (zid) { return weeklySeriesFor(diseaseId, zid).prior; }), WEEKS_TOTAL)
+      caseId: c.caseId,
+      onset: c.onset ? startOfDay(c.onset) : null,
+      reported: c.found ? startOfDay(c.found) : null,
+      diseaseKey: dengue ? "dengue" : "d" + c.diseaseId,
+      diseaseName: dengue ? "ไข้เลือดออก" : (c.diseaseName || ("รหัสโรค " + c.diseaseId)),
+      diseaseId: String(c.diseaseId || ""),
+      inArea: !!home,
+      zoneId: where ? where.zoneId : "",
+      community: where ? where.name : "",
+      teamId: where ? where.teamId : 0,
+      gender: row.gender || "",
+      age: isNaN(age) ? null : age,
+      occupation: row.occupation || "",
+      cause: row.causeText || "",
+      clusterId: c.clusterId || null
     };
   }
 
-  /* ---------------------------------------------------------
-     รอบ 22 — mock case distribution across the 63 real communities,
-     scaled so each zone's community total matches that zone's own
-     (disease/range-filtered) case total exactly (largest-remainder
-     rounding via roundDistribute)
-     --------------------------------------------------------- */
-  function communityCaseCounts(diseaseId, zoneIds, rangeDays) {
-    var results = [];
-    ZONES.forEach(function (zone) {
-      if (zoneIds.indexOf(zone.id) === -1) return;
-      var zoneTotal = periodSum(seriesFor(diseaseId, zone.id), rangeDays);
-      var weights = zone.communities.map(function (c) {
-        var rng = mulberry32(hashSeed("community|" + diseaseId + "|" + zone.id + "|" + c.name));
-        return 0.4 + rng() * 1.2;
-      });
-      var counts = roundDistribute(weights, zoneTotal);
-      zone.communities.forEach(function (c, idx) {
-        results.push({ zoneId: zone.id, zoneName: zone.name, name: c.name, teamId: c.teamId, cases: counts[idx] });
-      });
-    });
-    results.sort(function (a, b) { return b.cases - a.cases; });
-    return results;
-  }
-
-  /* ---------------------------------------------------------
-     State
-     --------------------------------------------------------- */
-  var state = {
-    disease: "all",
-    zone: "all",
-    range: 14,
-    expandedZones: {}
-  };
-
-  /* ---------------------------------------------------------
-     DOM refs
-     --------------------------------------------------------- */
+  /* ---------- DOM refs ---------- */
   var els = {
     filterDisease: document.getElementById("filter-disease"),
     filterZone: document.getElementById("filter-zone"),
     filterRange: document.getElementById("filter-range"),
     btnReset: document.getElementById("btn-reset-filters"),
     dateRangeNote: document.getElementById("date-range-note"),
-
+    loadStatus: document.getElementById("dashboard-load-status"),
     statNewTotal: document.getElementById("stat-new-total"),
     statNewOut: document.getElementById("stat-new-out"),
     statCumIn: document.getElementById("stat-cum-in"),
     statCumOut: document.getElementById("stat-cum-out"),
     statCumTotal: document.getElementById("stat-cum-total"),
-
-    rateValue: document.getElementById("rate-value"),
-    ratePopNote: document.getElementById("rate-pop-note"),
-
     genderTableBody: document.getElementById("gender-table-body"),
-
     zoneGrid: document.getElementById("zone-grid"),
     zonePanelSubtitle: document.getElementById("zone-panel-subtitle"),
     zoneRiskSummary: document.getElementById("zone-risk-summary"),
-
     chartWrap: document.getElementById("chart-wrap"),
     chartPanelSubtitle: document.getElementById("chart-panel-subtitle"),
-
     weeklyChartWrap: document.getElementById("weekly-chart-wrap"),
     weeklyChartSubtitle: document.getElementById("weekly-chart-subtitle"),
     weeklyLegendPrior: document.getElementById("weekly-legend-prior"),
     weeklyLegendCurrent: document.getElementById("weekly-legend-current"),
-
     ageTableBody: document.getElementById("age-table-body"),
     ageOldest: document.getElementById("age-oldest"),
     ageMedian: document.getElementById("age-median"),
     ageYoungest: document.getElementById("age-youngest"),
-
     diagnosisPieWrap: document.getElementById("diagnosis-pie-wrap"),
     diagnosisPieNote: document.getElementById("diagnosis-pie-note"),
     diagnosisPieLegend: document.getElementById("diagnosis-pie-legend"),
-
     occupationTableBody: document.getElementById("occupation-table-body"),
-
     communityTableBody: document.getElementById("community-table-body"),
-
     serviceZoneTableBody: document.getElementById("service-zone-table-body"),
-
     outsideAreaTableBody: document.getElementById("outside-area-table-body"),
-
     alertList: document.getElementById("alert-list")
   };
 
-  /* ---------------------------------------------------------
-     Populate filter dropdowns
-     --------------------------------------------------------- */
-  function populateFilters() {
-    DISEASES.forEach(function (d) {
-      var opt = document.createElement("option");
-      opt.value = d.id;
-      opt.textContent = d.name;
-      els.filterDisease.appendChild(opt);
-    });
-
-    var optAllZone = document.createElement("option");
-    optAllZone.value = "all";
-    optAllZone.textContent = "ทุกเขตบริการ (All Zones)";
-    els.filterZone.appendChild(optAllZone);
-    ZONES.forEach(function (z) {
-      var opt = document.createElement("option");
-      opt.value = z.id;
-      opt.textContent = z.name;
-      els.filterZone.appendChild(opt);
-    });
-  }
-
-  /* ---------------------------------------------------------
-     Number formatting
-     --------------------------------------------------------- */
-  function fmt(n) {
-    return n.toLocaleString("th-TH");
-  }
-
-  function fmt1(n) {
-    return n.toLocaleString("th-TH", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
-  }
-
+  /* ---------- Formatting ---------- */
+  function fmt(n) { return n.toLocaleString("th-TH"); }
+  function fmt1(n) { return n.toLocaleString("th-TH", { minimumFractionDigits: 1, maximumFractionDigits: 1 }); }
+  function pct(n, total) { return total ? n / total * 100 : 0; }
   function escapeHtml(str) {
-    return String(str)
-      .replace(/&/g, "&amp;")
-      .replace(/</g, "&lt;")
-      .replace(/>/g, "&gt;")
-      .replace(/"/g, "&quot;");
+    return String(str).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+  }
+  function thaiDatePart(d) { return d.getDate() + " " + THAI_MONTHS_ABBR[d.getMonth()]; }
+  function formatThaiDateRange(start, end) {
+    var endBe = end.getFullYear() + 543, startBe = start.getFullYear() + 543;
+    if (start.getMonth() === end.getMonth() && startBe === endBe) return start.getDate() + " – " + thaiDatePart(end) + " " + endBe;
+    if (startBe === endBe) return thaiDatePart(start) + " – " + thaiDatePart(end) + " " + endBe;
+    return thaiDatePart(start) + " " + startBe + " – " + thaiDatePart(end) + " " + endBe;
+  }
+  function emptyRow(cols, text) { return '<tr><td colspan="' + cols + '" class="table-empty-note">' + escapeHtml(text) + "</td></tr>"; }
+
+  /* ---------- Filtering ---------- */
+  function today() { return startOfDay(new Date()); }
+  function rangeStart() { return addDays(today(), -(state.range - 1)); }
+
+  function matchesDiseaseZone(c) {
+    if (state.disease !== "all" && c.diseaseKey !== state.disease) return false;
+    if (state.zone === "out") return !c.zoneId;
+    if (state.zone !== "all" && c.zoneId !== state.zone) return false;
+    return true;
+  }
+  // เคสในช่วงวันที่เลือก (ตามวันเริ่มป่วย)
+  function inRange(c) { return c.onset && c.onset >= rangeStart() && c.onset <= today(); }
+  function rangeCases() { return data.cases.filter(function (c) { return matchesDiseaseZone(c) && inRange(c); }); }
+
+  function countBy(list, keyFn) {
+    var m = {};
+    list.forEach(function (c) { var k = keyFn(c); m[k] = (m[k] || 0) + 1; });
+    return m;
   }
 
-  function relevantZoneIds() {
-    return state.zone === "all" ? ZONES.map(function (z) { return z.id; }) : [state.zone];
-  }
-
-  /* ---------------------------------------------------------
-     Render: date-range note (replaces the old static "อัปเดตล่าสุด")
-     --------------------------------------------------------- */
-  function renderDateRangeNote() {
-    var end = TODAY_DATE;
-    var start = new Date(TODAY_DATE);
-    start.setDate(start.getDate() - (state.range - 1));
-    els.dateRangeNote.textContent = "ช่วงข้อมูล: " + formatThaiDateRange(start, end);
-  }
-
-  /* ---------------------------------------------------------
-     Case breakdown shared by stat tiles / rate card / gender /
-     age / outside-area panels — computed once per render pass
-     --------------------------------------------------------- */
-  function getCaseBreakdown() {
-    var zoneIds = relevantZoneIds();
-    var diseaseId = state.disease;
-    var newTotalToday = 0;
-    zoneIds.forEach(function (zid) { newTotalToday += newCasesTodayFor(diseaseId, zid); });
-
-    var cumTotal = cumulativeCasesFor(diseaseId, zoneIds, state.range);
-    var outFrac = weightedDiseaseValue(diseaseId, zoneIds, state.range, function (d) { return OUT_AREA_FRACTION[d]; });
-
-    var newOutToday = Math.round(newTotalToday * outFrac);
-    var newInToday = newTotalToday - newOutToday;
-    var cumOutArea = Math.round(cumTotal * outFrac);
-    var cumInArea = cumTotal - cumOutArea;
-
-    return {
-      newInToday: newInToday,
-      newOutToday: newOutToday,
-      newTotalToday: newTotalToday,
-      cumInArea: cumInArea,
-      cumOutArea: cumOutArea,
-      cumTotal: cumTotal,
-      outFrac: outFrac
-    };
-  }
-
-  /* ---------------------------------------------------------
-     Render: Stat tiles (5-up, replaces the old 4-card KPI grid)
-     --------------------------------------------------------- */
-  function renderStatTiles() {
-    var b = getCaseBreakdown();
-    els.statNewTotal.textContent = fmt(b.newTotalToday);
-    els.statNewOut.textContent = fmt(b.newOutToday);
-    els.statCumIn.textContent = fmt(b.cumInArea);
-    els.statCumOut.textContent = fmt(b.cumOutArea);
-    els.statCumTotal.textContent = fmt(b.cumTotal);
-  }
-
-  /* ---------------------------------------------------------
-     Render: อัตราป่วยต่อแสนประชากร
-     --------------------------------------------------------- */
-  function renderRateCard() {
-    var zoneIds = relevantZoneIds();
-    var b = getCaseBreakdown();
-    var pop = totalPopulationFor(zoneIds);
-    var rate = pop ? (b.cumTotal / pop) * 100000 : 0;
-    els.rateValue.textContent = fmt1(rate);
-    els.ratePopNote.textContent = "จากประชากรฐาน " + fmt(pop) + " คน · เคสสะสม " + fmt(b.cumTotal) + " ราย ในช่วง " + state.range + " วันล่าสุด";
-  }
-
-  /* ---------------------------------------------------------
-     Render: ตารางแยกตามเพศ
-     --------------------------------------------------------- */
-  function renderGenderTable() {
-    var zoneIds = relevantZoneIds();
-    var b = getCaseBreakdown();
-    var maleFrac = weightedDiseaseValue(state.disease, zoneIds, state.range, function (d) { return GENDER_MALE_FRACTION[d]; });
-    var total = b.cumTotal;
-    var maleCount = Math.round(total * maleFrac);
-    var femaleCount = total - maleCount;
-    var malePct = total ? (maleCount / total * 100) : 0;
-    var femalePct = total ? (femaleCount / total * 100) : 0;
-
-    els.genderTableBody.innerHTML =
-      '<tr><td>ชาย</td><td>' + fmt(maleCount) + '</td><td>' + fmt1(malePct) + '%</td>' +
-        '<td><div class="cluster-confidence-bar"><div class="cluster-confidence-fill" style="width:' + malePct + '%;background:var(--color-primary)"></div></div></td></tr>' +
-      '<tr><td>หญิง</td><td>' + fmt(femaleCount) + '</td><td>' + fmt1(femalePct) + '%</td>' +
-        '<td><div class="cluster-confidence-bar"><div class="cluster-confidence-fill" style="width:' + femalePct + '%;background:var(--color-secondary)"></div></div></td></tr>';
-  }
-
-  /* ---------------------------------------------------------
-     Render: Zone risk grid ("map") + community accordion
-     --------------------------------------------------------- */
-  function riskSummaryText(zoneIds) {
-    var zoneCount = 0;
-    var worstRisk = "success";
-    zoneIds.forEach(function (zid) {
-      var risk = riskLevelFor(state.disease, zid, state.range);
-      if (risk === "warning" || risk === "danger") zoneCount++;
-      if (RISK_RANK[risk] > RISK_RANK[worstRisk]) worstRisk = risk;
+  /* ---------- Filters ---------- */
+  function populateFilters() {
+    var diseases = [{ id: "all", name: "ทุกโรค (All Diseases)" }];
+    var seen = {};
+    data.cases.forEach(function (c) {
+      if (seen[c.diseaseKey]) return;
+      seen[c.diseaseKey] = true;
+      diseases.push({ id: c.diseaseKey, name: c.diseaseName });
     });
-    return zoneCount + " จาก " + zoneIds.length + " เขตบริการที่แสดงผลอยู่ในระดับเฝ้าระวังขึ้นไป · ระดับความเสี่ยงสูงสุด: " + RISK_LABEL[worstRisk];
+    if (state.disease !== "all" && !seen[state.disease]) state.disease = "all";
+    els.filterDisease.innerHTML = diseases.map(function (d) {
+      return '<option value="' + escapeHtml(d.id) + '">' + escapeHtml(d.name) + "</option>";
+    }).join("");
+    els.filterDisease.value = state.disease;
+
+    if (!els.filterZone.options.length) {
+      els.filterZone.innerHTML = '<option value="all">ทุกเขตบริการ (All Zones)</option>' +
+        ZONES.map(function (z) { return '<option value="' + z.id + '">' + escapeHtml(z.name) + "</option>"; }).join("") +
+        '<option value="out">นอกพื้นที่ / ไม่ระบุชุมชน</option>';
+    }
+    els.filterZone.value = state.zone;
+  }
+
+  /* ---------- Renderers ---------- */
+  function renderDateRangeNote() {
+    els.dateRangeNote.textContent = "ช่วงข้อมูล: " + formatThaiDateRange(rangeStart(), today()) + " (ตามวันที่เริ่มป่วย)";
+  }
+
+  function renderLoadStatus() {
+    if (!els.loadStatus) return;
+    if (!data.loaded) { els.loadStatus.textContent = "กำลังโหลดข้อมูลจากทะเบียนผู้ป่วย (Google Sheet)..."; els.loadStatus.className = "body-secondary"; return; }
+    if (data.error) { els.loadStatus.textContent = data.error; els.loadStatus.className = "body-secondary upload-ocr-status-error"; return; }
+    els.loadStatus.textContent = "ข้อมูลจริงจากแท็บ \"ทะเบียนผู้ป่วย\" — ทั้งหมด " + fmt(data.cases.length) + " ราย" +
+      (data.excludedNoOnset ? " (ไม่นับ " + fmt(data.excludedNoOnset) + " รายที่ยังไม่กรอกวันที่เริ่มป่วย)" : "");
+    els.loadStatus.className = "body-secondary";
+  }
+
+  function renderStatTiles() {
+    var base = data.cases.filter(matchesDiseaseZone);
+    var newToday = base.filter(function (c) { return sameDay(c.reported, today()); });
+    var cum = rangeCases();
+    var cumIn = cum.filter(function (c) { return c.inArea; }).length;
+    els.statNewTotal.textContent = fmt(newToday.length);
+    els.statNewOut.textContent = fmt(newToday.filter(function (c) { return !c.inArea; }).length);
+    els.statCumIn.textContent = fmt(cumIn);
+    els.statCumOut.textContent = fmt(cum.length - cumIn);
+    els.statCumTotal.textContent = fmt(cum.length);
+  }
+
+  function renderGenderTable() {
+    var list = rangeCases();
+    var by = countBy(list, function (c) { return c.gender || "ไม่ระบุ"; });
+    var rows = ["ชาย", "หญิง"].concat(by["ไม่ระบุ"] ? ["ไม่ระบุ"] : []);
+    var colors = { "ชาย": "var(--color-primary)", "หญิง": "var(--color-secondary)", "ไม่ระบุ": "var(--color-border)" };
+    els.genderTableBody.innerHTML = rows.map(function (g) {
+      var n = by[g] || 0, p = pct(n, list.length);
+      return "<tr><td>" + g + "</td><td>" + fmt(n) + "</td><td>" + fmt1(p) + "%</td>" +
+        '<td><div class="cluster-confidence-bar"><div class="cluster-confidence-fill" style="width:' + p + "%;background:" + colors[g] + '"></div></div></td></tr>';
+    }).join("");
+  }
+
+  function zoneStats(zoneId) {
+    var list = data.cases.filter(function (c) {
+      return (state.disease === "all" || c.diseaseKey === state.disease) && c.zoneId === zoneId && inRange(c);
+    });
+    var clusters = {};
+    list.forEach(function (c) { if (c.clusterId) clusters[c.clusterId] = true; });
+    var nClusters = Object.keys(clusters).length;
+    return { cases: list.length, clusters: nClusters, risk: nClusters ? "danger" : (list.length ? "warning" : "success") };
   }
 
   function renderZoneGrid() {
-    els.zoneGrid.innerHTML = "";
     var rangeLabel = state.range + " วัน";
-    els.zonePanelSubtitle.textContent = "เคสสะสมช่วง " + rangeLabel + "ล่าสุด";
-
+    els.zonePanelSubtitle.textContent = "เคสตามวันเริ่มป่วย ช่วง " + rangeLabel + "ล่าสุด";
+    els.zoneGrid.innerHTML = "";
+    var shown = 0, worst = "success";
     ZONES.forEach(function (zone) {
-      var series = seriesFor(state.disease, zone.id);
-      var cases = periodSum(series, state.range);
-      var risk = riskLevelFor(state.disease, zone.id, state.range);
+      var s = zoneStats(zone.id);
       var isDimmed = state.zone !== "all" && state.zone !== zone.id;
+      if (!isDimmed) { if (s.risk !== "success") shown++; if (RISK_RANK[s.risk] > RISK_RANK[worst]) worst = s.risk; }
       var isExpanded = !!state.expandedZones[zone.id];
       var listId = "zone-communities-" + zone.id;
-
       var cell = document.createElement("div");
-      cell.className = "region-cell risk-" + risk + (isExpanded ? " expanded" : "");
+      cell.className = "region-cell risk-" + s.risk + (isExpanded ? " expanded" : "");
       cell.dataset.zoneId = zone.id;
-      if (isDimmed) {
-        cell.style.opacity = "0.35";
-      }
-
+      if (isDimmed) cell.style.opacity = "0.35";
       var communityItemsHtml = zone.communities.map(function (c) {
-        return '<div class="zone-community-item">' +
-          '<span class="zone-community-name">' + escapeHtml(c.name) + '</span>' +
-          '<span class="badge badge-neutral">' + escapeHtml(teamLabel(c.teamId)) + '</span>' +
-        '</div>';
+        return '<div class="zone-community-item"><span class="zone-community-name">' + escapeHtml(c.name) + "</span>" +
+          '<span class="badge badge-neutral">' + escapeHtml(teamLabel(c.teamId)) + "</span></div>";
       }).join("");
-
       cell.innerHTML =
-        '<div class="region-cell-top">' +
-          '<span class="region-name">' + escapeHtml(zone.name) + '</span>' +
-          '<span class="risk-dot risk-' + risk + '"></span>' +
-        '</div>' +
-        '<span class="region-cases">' + fmt(cases) + '</span>' +
-        '<span class="region-cases-label">เคสใน ' + rangeLabel + ' &middot; ' + zone.communities.length + ' ชุมชน</span>' +
+        '<div class="region-cell-top"><span class="region-name">' + escapeHtml(zone.name) + '</span><span class="risk-dot risk-' + s.risk + '"></span></div>' +
+        '<span class="region-cases">' + fmt(s.cases) + "</span>" +
+        '<span class="region-cases-label">เคสใน ' + rangeLabel + (s.clusters ? " &middot; " + s.clusters + " กลุ่มเคส" : "") + " &middot; " + zone.communities.length + " ชุมชน</span>" +
         '<button type="button" class="zone-toggle-btn" aria-expanded="' + (isExpanded ? "true" : "false") + '" aria-controls="' + listId + '">' +
-          '<span class="zone-toggle-label">' + (isExpanded ? "ซ่อนรายชื่อชุมชน" : "ดูรายชื่อชุมชน") + '</span>' +
+          '<span class="zone-toggle-label">' + (isExpanded ? "ซ่อนรายชื่อชุมชน" : "ดูรายชื่อชุมชน") + "</span>" +
           '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"></path></svg>' +
-        '</button>' +
-        '<div class="zone-community-list" id="' + listId + '"' + (isExpanded ? "" : " hidden") + '>' +
-          communityItemsHtml +
-        '</div>';
-
+        "</button>" +
+        '<div class="zone-community-list" id="' + listId + '"' + (isExpanded ? "" : " hidden") + ">" + communityItemsHtml + "</div>";
       els.zoneGrid.appendChild(cell);
     });
-
-    els.zoneRiskSummary.textContent = riskSummaryText(relevantZoneIds());
+    var total = state.zone === "all" ? ZONES.length : (state.zone === "out" ? 0 : 1);
+    els.zoneRiskSummary.textContent = total
+      ? shown + " จาก " + total + " เขตบริการที่แสดงผลมีเคส · ระดับสูงสุด: " + RISK_LABEL[worst] + " (วิกฤต = พบกลุ่มเคสในช่วงที่เลือก)"
+      : "กำลังดูเคสนอกพื้นที่ / ไม่ระบุชุมชน";
   }
 
-  // Event delegation: toggle a zone's community accordion without a full re-render
-  // (reuses the .region-cell / .badge patterns already in styles.css — see รอบ 21
-  // note there for why no new visual component was introduced).
   function onZoneGridClick(e) {
     var btn = e.target.closest(".zone-toggle-btn");
     if (!btn) return;
     var cell = btn.closest(".region-cell");
-    if (!cell) return;
     var zoneId = cell.dataset.zoneId;
     var expanded = !state.expandedZones[zoneId];
     state.expandedZones[zoneId] = expanded;
-
-    var list = cell.querySelector(".zone-community-list");
-    list.hidden = !expanded;
+    cell.querySelector(".zone-community-list").hidden = !expanded;
     btn.setAttribute("aria-expanded", expanded ? "true" : "false");
     btn.querySelector(".zone-toggle-label").textContent = expanded ? "ซ่อนรายชื่อชุมชน" : "ดูรายชื่อชุมชน";
     cell.classList.toggle("expanded", expanded);
   }
 
-  /* ---------------------------------------------------------
-     Render: Daily trend chart (inline SVG, bars + moving-average line)
-     --------------------------------------------------------- */
+  function filterLabel() {
+    var d = els.filterDisease.options[els.filterDisease.selectedIndex];
+    var z = els.filterZone.options[els.filterZone.selectedIndex];
+    return (d ? d.textContent : "ทุกโรค") + " · " + (z ? z.textContent : "ทุกเขตบริการ");
+  }
+
   function renderChart() {
-    var zoneIds = relevantZoneIds();
-    var combined = sumArrays(zoneIds.map(function (zid) { return seriesFor(state.disease, zid); }), DAYS_TOTAL);
-    var data = combined.slice(DAYS_TOTAL - state.range); // last N days
-
-    var diseaseName = DISEASES.filter(function (d) { return d.id === state.disease; })[0].name;
-    var zoneName = state.zone === "all" ? "ทุกเขตบริการ" :
-      ZONES.filter(function (z) { return z.id === state.zone; })[0].name;
-    els.chartPanelSubtitle.textContent = diseaseName + " · " + zoneName + " · " + state.range + " วันล่าสุด";
-
-    // 3-day moving average
-    var movingAvg = data.map(function (_, i) {
-      var start = Math.max(0, i - 2);
-      var slice = data.slice(start, i + 1);
+    els.chartPanelSubtitle.textContent = filterLabel() + " · " + state.range + " วันล่าสุด (ตามวันเริ่มป่วย)";
+    var start = rangeStart();
+    var data2 = [];
+    for (var i = 0; i < state.range; i++) data2.push(0);
+    rangeCases().forEach(function (c) { data2[Math.round((c.onset - start) / 86400000)]++; });
+    var movingAvg = data2.map(function (_, i) {
+      var slice = data2.slice(Math.max(0, i - 2), i + 1);
       return slice.reduce(function (a, b) { return a + b; }, 0) / slice.length;
     });
-
-    var width = Math.max(560, data.length * 46);
-    var height = 260;
+    var width = Math.max(560, data2.length * 46), height = 260;
     var padTop = 20, padBottom = 34, padLeft = 40, padRight = 16;
-    var chartW = width - padLeft - padRight;
-    var chartH = height - padTop - padBottom;
-
-    var maxVal = Math.max.apply(null, data.concat(movingAvg));
-    maxVal = maxVal <= 0 ? 1 : maxVal;
-    var niceMax = Math.ceil(maxVal * 1.15 / 5) * 5 || 5;
-
-    var barSlot = chartW / data.length;
-    var barWidth = Math.min(28, barSlot * 0.55);
-
+    var chartW = width - padLeft - padRight, chartH = height - padTop - padBottom;
+    var maxVal = Math.max.apply(null, data2.concat(movingAvg));
+    var niceMax = maxVal <= 4 ? 4 : Math.ceil(maxVal * 1.15 / 4) * 4;
+    var barSlot = chartW / data2.length, barWidth = Math.min(28, barSlot * 0.55);
     function xFor(i) { return padLeft + barSlot * i + barSlot / 2; }
     function yFor(v) { return padTop + chartH - (v / niceMax) * chartH; }
-
-    var svgParts = [];
-    svgParts.push('<svg viewBox="0 0 ' + width + ' ' + height + '" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="กราฟแนวโน้มผู้ป่วยรายวัน">');
-
-    // gridlines + y-axis labels (4 steps)
-    var steps = 4;
-    for (var s = 0; s <= steps; s++) {
-      var val = Math.round((niceMax / steps) * s);
-      var y = yFor(val);
-      svgParts.push('<line x1="' + padLeft + '" y1="' + y + '" x2="' + (width - padRight) + '" y2="' + y + '" stroke="#DCD3C4" stroke-width="1"></line>');
-      svgParts.push('<text x="' + (padLeft - 8) + '" y="' + (y + 4) + '" text-anchor="end" font-size="11" fill="#6E6355" font-family="Inter, system-ui, sans-serif">' + val + '</text>');
+    var svg = ['<svg viewBox="0 0 ' + width + " " + height + '" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="กราฟจำนวนผู้ป่วยรายวัน">'];
+    for (var s = 0; s <= 4; s++) {
+      var val = (niceMax / 4) * s, y = yFor(val);
+      svg.push('<line x1="' + padLeft + '" y1="' + y + '" x2="' + (width - padRight) + '" y2="' + y + '" stroke="#DCD3C4" stroke-width="1"></line>');
+      svg.push('<text x="' + (padLeft - 8) + '" y="' + (y + 4) + '" text-anchor="end" font-size="11" fill="#6E6355" font-family="Inter, system-ui, sans-serif">' + val + "</text>");
     }
-
-    // bars — earth-tone secondary (status colors are reserved for threshold/severity cues only)
-    data.forEach(function (v, i) {
-      var x = xFor(i) - barWidth / 2;
+    data2.forEach(function (v, i) {
+      if (!v) return;
       var y = yFor(v);
-      var h = padTop + chartH - y;
-      svgParts.push('<rect x="' + x + '" y="' + y + '" width="' + barWidth + '" height="' + h + '" rx="3" fill="#8A9A5B" fill-opacity="0.85"></rect>');
+      svg.push('<rect x="' + (xFor(i) - barWidth / 2) + '" y="' + y + '" width="' + barWidth + '" height="' + (padTop + chartH - y) + '" rx="3" fill="#8A9A5B" fill-opacity="0.85"><title>' + v + " ราย</title></rect>");
     });
-
-    // moving average line — accent ochre
-    var linePoints = movingAvg.map(function (v, i) { return xFor(i) + "," + yFor(v); }).join(" ");
-    svgParts.push('<polyline points="' + linePoints + '" fill="none" stroke="#C9A66B" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"></polyline>');
-    movingAvg.forEach(function (v, i) {
-      svgParts.push('<circle cx="' + xFor(i) + '" cy="' + yFor(v) + '" r="3" fill="#C9A66B"></circle>');
+    svg.push('<polyline points="' + movingAvg.map(function (v, i) { return xFor(i) + "," + yFor(v); }).join(" ") + '" fill="none" stroke="#C9A66B" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"></polyline>');
+    var labelEvery = data2.length > 20 ? 3 : (data2.length > 10 ? 2 : 1);
+    data2.forEach(function (v, i) {
+      if (i % labelEvery !== 0 && i !== data2.length - 1) return;
+      var d = addDays(start, i);
+      var label = i === data2.length - 1 ? "วันนี้" : d.getDate() + " " + THAI_MONTHS_ABBR[d.getMonth()];
+      svg.push('<text x="' + xFor(i) + '" y="' + (height - 10) + '" text-anchor="middle" font-size="11" fill="#6E6355" font-family="Inter, system-ui, sans-serif">' + label + "</text>");
     });
-
-    // x-axis day labels (skip some if too many)
-    var labelEvery = data.length > 20 ? 3 : (data.length > 10 ? 2 : 1);
-    data.forEach(function (v, i) {
-      var daysAgo = data.length - 1 - i;
-      if (i % labelEvery !== 0 && i !== data.length - 1) return;
-      var label = daysAgo === 0 ? "วันนี้" : "-" + daysAgo + "ว.";
-      svgParts.push('<text x="' + xFor(i) + '" y="' + (height - 10) + '" text-anchor="middle" font-size="11" fill="#6E6355" font-family="Inter, system-ui, sans-serif">' + label + '</text>');
-    });
-
-    svgParts.push('</svg>');
-    els.chartWrap.innerHTML = svgParts.join("");
+    svg.push("</svg>");
+    els.chartWrap.innerHTML = svg.join("");
   }
 
-  /* ---------------------------------------------------------
-     Render: Weekly seasonal trend chart (52 สัปดาห์ ปีปัจจุบัน vs
-     ค่ามัธยฐานปีก่อน) — separate panel from the daily chart above
-     --------------------------------------------------------- */
+  // สัปดาห์ที่ (สัปดาห์ระบาดวิทยา) จาก register-fields.js — ถ้าไม่มีใช้สัปดาห์นับจาก 1 ม.ค.
+  function epiWeekOf(d) {
+    var REG = window.AidsrpRegister;
+    if (REG && REG.epiWeek) { var w = parseInt(REG.epiWeek(d), 10); if (w) return w; }
+    return Math.floor((d - new Date(d.getFullYear(), 0, 1)) / (7 * 86400000)) + 1;
+  }
+
   function renderWeeklyChart() {
-    var zoneIds = relevantZoneIds();
-    var combined = weeklyCombinedFor(state.disease, zoneIds);
-    var current = combined.current;
-    var prior = combined.prior;
+    var year = today().getFullYear();
+    var beYear = year + 543;
+    var current = [], prior = [];
+    for (var i = 0; i < 53; i++) { current.push(0); prior.push(0); }
+    data.cases.filter(matchesDiseaseZone).forEach(function (c) {
+      if (!c.onset) return;
+      var w = Math.min(53, epiWeekOf(c.onset)) - 1;
+      if (c.onset.getFullYear() === year && c.onset <= today()) current[w]++;
+      else if (c.onset.getFullYear() === year - 1) prior[w]++;
+    });
+    var thisWeek = epiWeekOf(today());
+    current = current.slice(0, thisWeek);
+    var priorTotal = prior.reduce(function (a, b) { return a + b; }, 0);
+    els.weeklyChartSubtitle.textContent = filterLabel() + " · รายสัปดาห์ (ตามวันเริ่มป่วย)";
+    els.weeklyLegendCurrent.textContent = "ปี " + beYear + " (ถึงสัปดาห์ที่ " + thisWeek + ")";
+    els.weeklyLegendPrior.textContent = "ปี " + (beYear - 1) + (priorTotal ? "" : " (ไม่มีข้อมูลในทะเบียน)");
 
-    var diseaseName = DISEASES.filter(function (d) { return d.id === state.disease; })[0].name;
-    var zoneName = state.zone === "all" ? "ทุกเขตบริการ" :
-      ZONES.filter(function (z) { return z.id === state.zone; })[0].name;
-    var currentBeYear = TODAY_DATE.getFullYear() + 543;
-    els.weeklyChartSubtitle.textContent = diseaseName + " · " + zoneName + " · รายสัปดาห์ทั้งปี (52 สัปดาห์)";
-    els.weeklyLegendCurrent.textContent = "ปีปัจจุบัน (" + currentBeYear + ")";
-    els.weeklyLegendPrior.textContent = "ค่ามัธยฐานปีก่อน (" + (currentBeYear - 1) + ")";
-
-    var width = Math.max(720, WEEKS_TOTAL * 14);
-    var height = 240;
+    var WEEKS = 53, width = Math.max(720, WEEKS * 14), height = 240;
     var padTop = 20, padBottom = 30, padLeft = 40, padRight = 16;
-    var chartW = width - padLeft - padRight;
-    var chartH = height - padTop - padBottom;
-
+    var chartW = width - padLeft - padRight, chartH = height - padTop - padBottom;
     var maxVal = Math.max.apply(null, current.concat(prior));
-    maxVal = maxVal <= 0 ? 1 : maxVal;
-    var niceMax = Math.ceil(maxVal * 1.15 / 5) * 5 || 5;
-
-    function xFor(i) { return padLeft + (chartW / (WEEKS_TOTAL - 1)) * i; }
+    var niceMax = maxVal <= 4 ? 4 : Math.ceil(maxVal * 1.15 / 4) * 4;
+    function xFor(i) { return padLeft + (chartW / (WEEKS - 1)) * i; }
     function yFor(v) { return padTop + chartH - (v / niceMax) * chartH; }
-
-    var svgParts = [];
-    svgParts.push('<svg viewBox="0 0 ' + width + ' ' + height + '" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="กราฟแนวโน้มรายสัปดาห์เทียบปีก่อน">');
-
-    var steps = 4;
-    for (var s = 0; s <= steps; s++) {
-      var val = Math.round((niceMax / steps) * s);
-      var y = yFor(val);
-      svgParts.push('<line x1="' + padLeft + '" y1="' + y + '" x2="' + (width - padRight) + '" y2="' + y + '" stroke="#DCD3C4" stroke-width="1"></line>');
-      svgParts.push('<text x="' + (padLeft - 8) + '" y="' + (y + 4) + '" text-anchor="end" font-size="11" fill="#6E6355" font-family="Inter, system-ui, sans-serif">' + val + '</text>');
+    var svg = ['<svg viewBox="0 0 ' + width + " " + height + '" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="กราฟจำนวนผู้ป่วยรายสัปดาห์เทียบปีก่อน">'];
+    for (var s = 0; s <= 4; s++) {
+      var val = (niceMax / 4) * s, y = yFor(val);
+      svg.push('<line x1="' + padLeft + '" y1="' + y + '" x2="' + (width - padRight) + '" y2="' + y + '" stroke="#DCD3C4" stroke-width="1"></line>');
+      svg.push('<text x="' + (padLeft - 8) + '" y="' + (y + 4) + '" text-anchor="end" font-size="11" fill="#6E6355" font-family="Inter, system-ui, sans-serif">' + val + "</text>");
     }
-
-    // prior-year median — light secondary tone, drawn first (behind)
-    var priorPoints = prior.map(function (v, i) { return xFor(i) + "," + yFor(v); }).join(" ");
-    svgParts.push('<polyline points="' + priorPoints + '" fill="none" stroke="#8A9A5B" stroke-opacity="0.55" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"></polyline>');
-
-    // current year — primary tone, on top
-    var currentPoints = current.map(function (v, i) { return xFor(i) + "," + yFor(v); }).join(" ");
-    svgParts.push('<polyline points="' + currentPoints + '" fill="none" stroke="#7A6A53" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"></polyline>');
-
-    // x-axis: first week of every month
+    if (priorTotal) svg.push('<polyline points="' + prior.map(function (v, i) { return xFor(i) + "," + yFor(v); }).join(" ") + '" fill="none" stroke="#8A9A5B" stroke-opacity="0.55" stroke-width="2" stroke-linejoin="round"></polyline>');
+    svg.push('<polyline points="' + current.map(function (v, i) { return xFor(i) + "," + yFor(v); }).join(" ") + '" fill="none" stroke="#7A6A53" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"></polyline>');
+    current.forEach(function (v, i) { if (v) svg.push('<circle cx="' + xFor(i) + '" cy="' + yFor(v) + '" r="3" fill="#7A6A53"><title>สัปดาห์ที่ ' + (i + 1) + ": " + v + " ราย</title></circle>"); });
     var lastMonth = -1;
-    for (var w = 1; w <= WEEKS_TOTAL; w++) {
-      var m = Math.floor((w - 1) / WEEKS_TOTAL * 12);
+    for (var w = 1; w <= WEEKS; w++) {
+      var m = Math.min(11, Math.floor((w - 1) / WEEKS * 12));
       if (m !== lastMonth) {
         lastMonth = m;
-        svgParts.push('<text x="' + xFor(w - 1) + '" y="' + (height - 10) + '" text-anchor="middle" font-size="11" fill="#6E6355" font-family="Inter, system-ui, sans-serif">' + THAI_MONTHS_ABBR[m] + '</text>');
+        svg.push('<text x="' + xFor(w - 1) + '" y="' + (height - 10) + '" text-anchor="middle" font-size="11" fill="#6E6355" font-family="Inter, system-ui, sans-serif">' + THAI_MONTHS_ABBR[m] + "</text>");
       }
     }
-
-    svgParts.push('</svg>');
-    els.weeklyChartWrap.innerHTML = svgParts.join("");
+    svg.push("</svg>");
+    els.weeklyChartWrap.innerHTML = svg.join("");
   }
 
-  /* ---------------------------------------------------------
-     Render: ตารางกลุ่มอายุ + การ์ดสถิติอายุ (คำนวณจากชุดข้อมูลเดียวกัน)
-     --------------------------------------------------------- */
-  function computeAgeBreakdown() {
-    var zoneIds = relevantZoneIds();
-    var b = getCaseBreakdown();
-    var total = b.cumTotal;
-    var props = weightedDiseaseValue(state.disease, zoneIds, state.range, function (d) { return AGE_GROUP_PROPORTIONS[d]; });
-    var counts = roundDistribute(props, total);
-    var pop = totalPopulationFor(zoneIds);
-
-    var bins = AGE_BIN_LABELS.map(function (label, i) {
-      var binPop = Math.round(pop * AGE_POPULATION_FRACTIONS[i]);
-      var rate = binPop ? (counts[i] / binPop * 100000) : 0;
-      return {
-        label: label,
-        count: counts[i],
-        pct: total ? (counts[i] / total * 100) : 0,
-        population: binPop,
-        rate: rate,
-        range: AGE_BIN_RANGES[i]
-      };
-    });
-
-    // Synthetic per-case ages, evenly spread within each bin's range —
-    // deterministic (no rng) so oldest/median/youngest stay stable per filter.
-    var ages = [];
-    bins.forEach(function (bin) {
-      var lo = bin.range[0], hi = bin.range[1];
-      var n = bin.count;
-      for (var k = 0; k < n; k++) {
-        var age = lo + Math.floor(((k + 0.5) / n) * (hi - lo + 1));
-        if (age > hi) age = hi;
-        ages.push(age);
-      }
-    });
-    ages.sort(function (a, b2) { return a - b2; });
-
-    return { bins: bins, ages: ages, total: total };
+  function binLabel(b) {
+    if (b[1] >= 200) return b[0] + " ปีขึ้นไป";
+    return (b[0] < 10 ? "0" + b[0] : b[0]) + "-" + b[1] + " ปี";
   }
 
   function renderAgeSection() {
-    var data = computeAgeBreakdown();
-
-    els.ageTableBody.innerHTML = data.bins.map(function (bin) {
-      return '<tr><td>' + bin.label + '</td><td>' + fmt(bin.count) + '</td><td>' + fmt1(bin.pct) + '%</td><td>' + fmt1(bin.rate) + '</td></tr>';
-    }).join("");
-
-    var ages = data.ages;
-    if (ages.length === 0) {
-      els.ageOldest.textContent = "-";
-      els.ageMedian.textContent = "-";
-      els.ageYoungest.textContent = "-";
-      return;
-    }
-    var oldest = ages[ages.length - 1];
-    var youngest = ages[0];
+    var list = rangeCases();
+    var ages = list.map(function (c) { return c.age; }).filter(function (a) { return a !== null; }).sort(function (a, b) { return a - b; });
+    var unknown = list.length - ages.length;
+    var rows = AGE_BINS.map(function (b) {
+      var n = ages.filter(function (a) { return a >= b[0] && a <= b[1]; }).length;
+      return "<tr><td>" + binLabel(b) + "</td><td>" + fmt(n) + "</td><td>" + fmt1(pct(n, list.length)) + "%</td></tr>";
+    });
+    if (unknown) rows.push("<tr><td>ไม่ระบุอายุ</td><td>" + fmt(unknown) + "</td><td>" + fmt1(pct(unknown, list.length)) + "%</td></tr>");
+    els.ageTableBody.innerHTML = rows.join("");
+    if (!ages.length) { els.ageOldest.textContent = els.ageMedian.textContent = els.ageYoungest.textContent = "-"; return; }
     var mid = ages.length / 2;
-    var median = ages.length % 2 === 1 ? ages[Math.floor(mid)] : Math.round((ages[mid - 1] + ages[mid]) / 2);
-
-    els.ageOldest.textContent = oldest + " ปี";
-    els.ageMedian.textContent = median + " ปี";
-    els.ageYoungest.textContent = youngest + " ปี";
+    var median = ages.length % 2 ? ages[Math.floor(mid)] : (ages[mid - 1] + ages[mid]) / 2;
+    els.ageOldest.textContent = ages[ages.length - 1] + " ปี";
+    els.ageMedian.textContent = (median % 1 ? fmt1(median) : median) + " ปี";
+    els.ageYoungest.textContent = ages[0] + " ปี";
   }
 
-  /* ---------------------------------------------------------
-     Render: Pie chart การวินิจฉัยโรค (DF/DHF) — เฉพาะไข้เลือดออก
-     --------------------------------------------------------- */
   function buildDonutSvg(segments, centerLabel) {
     var total = segments.reduce(function (a, s) { return a + s.value; }, 0) || 1;
-    var r = 54, cx = 66, cy = 66, strokeWidth = 24;
-    var circumference = 2 * Math.PI * r;
-    var offsetAccum = 0;
-
-    var parts = ['<svg width="132" height="132" viewBox="0 0 132 132" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="สัดส่วนการวินิจฉัย DF/DHF">'];
-    parts.push('<circle cx="' + cx + '" cy="' + cy + '" r="' + r + '" fill="none" stroke="#DCD3C4" stroke-width="' + strokeWidth + '"></circle>');
+    var r = 54, cx = 66, cy = 66, sw = 24, circ = 2 * Math.PI * r, acc = 0;
+    var parts = ['<svg width="132" height="132" viewBox="0 0 132 132" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="สัดส่วนการวินิจฉัย DF/DHF/DSS">',
+      '<circle cx="' + cx + '" cy="' + cy + '" r="' + r + '" fill="none" stroke="#DCD3C4" stroke-width="' + sw + '"></circle>'];
     segments.forEach(function (seg) {
-      var frac = seg.value / total;
-      var dash = frac * circumference;
-      parts.push('<circle cx="' + cx + '" cy="' + cy + '" r="' + r + '" fill="none" stroke="' + seg.color + '" stroke-width="' + strokeWidth +
-        '" stroke-dasharray="' + dash + ' ' + circumference + '" stroke-dashoffset="' + (-offsetAccum) +
-        '" transform="rotate(-90 ' + cx + ' ' + cy + ')"></circle>');
-      offsetAccum += dash;
+      if (!seg.value) return;
+      var dash = seg.value / total * circ;
+      parts.push('<circle cx="' + cx + '" cy="' + cy + '" r="' + r + '" fill="none" stroke="' + seg.color + '" stroke-width="' + sw +
+        '" stroke-dasharray="' + dash + " " + circ + '" stroke-dashoffset="' + (-acc) + '" transform="rotate(-90 ' + cx + " " + cy + ')"></circle>');
+      acc += dash;
     });
-    parts.push('<text x="' + cx + '" y="' + (cy + 5) + '" text-anchor="middle" font-size="16" font-weight="700" fill="#33291F" font-family="Inter, system-ui, sans-serif">' + centerLabel + '</text>');
-    parts.push('</svg>');
+    parts.push('<text x="' + cx + '" y="' + (cy + 5) + '" text-anchor="middle" font-size="16" font-weight="700" fill="#33291F" font-family="Inter, system-ui, sans-serif">' + centerLabel + "</text></svg>");
     return parts.join("");
   }
 
   function renderDiagnosisPie() {
-    var isDengue = state.disease === "dengue";
-    els.diagnosisPieWrap.hidden = !isDengue;
-    els.diagnosisPieLegend.hidden = !isDengue;
-    els.diagnosisPieNote.hidden = isDengue;
-    if (!isDengue) return;
-
-    var zoneIds = relevantZoneIds();
-    var total = cumulativeCasesFor("dengue", zoneIds, state.range);
-    var df = Math.round(total * DF_DHF_SPLIT.df);
-    var dhf = total - df;
-
-    els.diagnosisPieWrap.innerHTML = buildDonutSvg([
-      { value: df, color: "#8A9A5B" },
-      { value: dhf, color: "#B5453A" }
-    ], fmt(total));
-
-    var dfPct = total ? (df / total * 100) : 0;
-    var dhfPct = total ? (dhf / total * 100) : 0;
-    els.diagnosisPieLegend.innerHTML =
-      '<div class="pie-legend-item"><span class="pie-legend-swatch" style="background:#8A9A5B"></span>DF (ไข้เดงกี) — ' + fmt(df) + ' ราย (' + fmt1(dfPct) + '%)</div>' +
-      '<div class="pie-legend-item"><span class="pie-legend-swatch" style="background:#B5453A"></span>DHF (ไข้เลือดออกช็อก) — ' + fmt(dhf) + ' ราย (' + fmt1(dhfPct) + '%)</div>';
+    var show = state.disease === "all" || state.disease === "dengue";
+    var list = rangeCases().filter(function (c) { return c.diseaseKey === "dengue"; });
+    els.diagnosisPieWrap.hidden = !show;
+    els.diagnosisPieLegend.hidden = !show;
+    els.diagnosisPieNote.hidden = show;
+    if (!show) return;
+    var by = countBy(list, function (c) { return c.diseaseId; });
+    var codes = ["66", "26", "27"];
+    els.diagnosisPieWrap.innerHTML = buildDonutSvg(codes.map(function (k) { return { value: by[k] || 0, color: DX_COLOR[k] }; }), fmt(list.length));
+    els.diagnosisPieLegend.innerHTML = codes.map(function (k) {
+      var n = by[k] || 0;
+      return '<div class="pie-legend-item"><span class="pie-legend-swatch" style="background:' + DX_COLOR[k] + '"></span>' +
+        DX_LABEL[k] + " — " + fmt(n) + " ราย (" + fmt1(pct(n, list.length)) + "%)</div>";
+    }).join("");
   }
 
-  /* ---------------------------------------------------------
-     Render: ตารางอาชีพ
-     --------------------------------------------------------- */
+  function renderCountTable(tbody, list, keyFn, emptyLabel) {
+    var by = countBy(list, keyFn);
+    var keys = Object.keys(by).sort(function (a, b) { return by[b] - by[a] || a.localeCompare(b, "th"); });
+    if (!keys.length) { tbody.innerHTML = emptyRow(3, emptyLabel); return; }
+    tbody.innerHTML = keys.map(function (k) {
+      return "<tr><td>" + escapeHtml(k) + "</td><td>" + fmt(by[k]) + "</td><td>" + fmt1(pct(by[k], list.length)) + "%</td></tr>";
+    }).join("");
+  }
+
   function renderOccupationTable() {
-    var b = getCaseBreakdown();
-    var total = b.cumTotal;
-    var weights = OCCUPATION_ITEMS.map(function (o) { return o.fraction; });
-    var counts = roundDistribute(weights, total);
-
-    els.occupationTableBody.innerHTML = OCCUPATION_ITEMS.map(function (o, i) {
-      var pct = total ? (counts[i] / total * 100) : 0;
-      return '<tr><td>' + o.label + '</td><td>' + fmt(counts[i]) + '</td><td>' + fmt1(pct) + '%</td></tr>';
-    }).join("");
+    renderCountTable(els.occupationTableBody, rangeCases(), function (c) { return c.occupation || "ไม่ระบุ"; }, "ไม่มีเคสในช่วงที่เลือก");
   }
 
-  /* ---------------------------------------------------------
-     Render: ตารางชุมชน (Top ชุมชนตามจำนวนเคส)
-     --------------------------------------------------------- */
   function renderCommunityTable() {
-    var zoneIds = relevantZoneIds();
-    var all = communityCaseCounts(state.disease, zoneIds, state.range);
-    var total = all.reduce(function (a, c) { return a + c.cases; }, 0);
-    var top = all.slice(0, 8);
-
-    if (top.length === 0) {
-      els.communityTableBody.innerHTML = '<tr><td colspan="6" class="table-empty-note">ไม่มีข้อมูลเคสตามเงื่อนไขตัวกรองที่เลือก</td></tr>';
-      return;
-    }
-
+    var list = rangeCases();
+    var by = {};
+    list.forEach(function (c) {
+      var key = c.community || "";
+      if (!by[key]) by[key] = { name: c.community || "นอกพื้นที่ / ไม่ระบุชุมชน", zoneId: c.zoneId, teamId: c.teamId, cases: 0 };
+      by[key].cases++;
+    });
+    var top = Object.keys(by).map(function (k) { return by[k]; })
+      .sort(function (a, b) { return b.cases - a.cases || a.name.localeCompare(b.name, "th"); }).slice(0, 8);
+    if (!top.length) { els.communityTableBody.innerHTML = emptyRow(6, "ไม่มีเคสในช่วงที่เลือก"); return; }
+    var zoneName = {};
+    ZONES.forEach(function (z) { zoneName[z.id] = z.name; });
     els.communityTableBody.innerHTML = top.map(function (c, i) {
-      var pct = total ? (c.cases / total * 100) : 0;
-      return '<tr><td>' + (i + 1) + '</td><td>' + escapeHtml(c.name) + '</td><td>' + escapeHtml(c.zoneName) + '</td>' +
-        '<td><span class="badge badge-neutral">' + escapeHtml(teamLabel(c.teamId)) + '</span></td>' +
-        '<td>' + fmt(c.cases) + '</td><td>' + fmt1(pct) + '%</td></tr>';
+      return "<tr><td>" + (i + 1) + "</td><td>" + escapeHtml(c.name) + "</td><td>" + escapeHtml(zoneName[c.zoneId] || "-") + "</td>" +
+        "<td>" + (c.teamId ? '<span class="badge badge-neutral">' + escapeHtml(teamLabel(c.teamId)) + "</span>" : "-") + "</td>" +
+        "<td>" + fmt(c.cases) + "</td><td>" + fmt1(pct(c.cases, list.length)) + "%</td></tr>";
     }).join("");
   }
 
-  /* ---------------------------------------------------------
-     Render: ตารางเขตบริการ (จำนวนเคส + อัตราป่วยต่อแสนประชากร)
-     --------------------------------------------------------- */
   function renderServiceZoneTable() {
-    var zoneIds = relevantZoneIds();
-    var rows = ZONES.filter(function (z) { return zoneIds.indexOf(z.id) !== -1; }).map(function (z) {
-      var cases = periodSum(seriesFor(state.disease, z.id), state.range);
-      var rate = z.population ? (cases / z.population * 100000) : 0;
-      return { name: z.name, cases: cases, population: z.population, rate: rate };
+    var list = rangeCases();
+    var rows = ZONES.map(function (z) {
+      return { name: z.name, cases: list.filter(function (c) { return c.zoneId === z.id; }).length };
     });
-    rows.sort(function (a, b) { return b.rate - a.rate; });
-
+    var out = list.filter(function (c) { return !c.zoneId; }).length;
+    if (out) rows.push({ name: "นอกพื้นที่ / ไม่ระบุชุมชน", cases: out });
+    rows.sort(function (a, b) { return b.cases - a.cases; });
     els.serviceZoneTableBody.innerHTML = rows.map(function (r) {
-      return '<tr><td>' + escapeHtml(r.name) + '</td><td>' + fmt(r.cases) + '</td><td>' + fmt(r.population) + '</td><td>' + fmt1(r.rate) + '</td></tr>';
+      return "<tr><td>" + escapeHtml(r.name) + "</td><td>" + fmt(r.cases) + "</td><td>" + fmt1(pct(r.cases, list.length)) + "%</td></tr>";
     }).join("");
   }
 
-  /* ---------------------------------------------------------
-     Render: ตารางป่วยจาก (นอกพื้นที่ / รัศมี 100 เมตร)
-     --------------------------------------------------------- */
   function renderOutsideAreaTable() {
-    var b = getCaseBreakdown();
-    var pct1 = b.cumTotal ? (b.cumOutArea / b.cumTotal * 100) : 0;
-    var count2 = Math.round(b.newOutToday * 0.6);
-    var pct2 = b.newTotalToday ? (count2 / b.newTotalToday * 100) : 0;
-
-    els.outsideAreaTableBody.innerHTML =
-      '<tr><td>เริ่มป่วยจากนอกพื้นที่ (สะสม)</td><td>' + fmt(b.cumOutArea) + '</td><td>' + fmt1(pct1) + '%</td></tr>' +
-      '<tr><td>รายใหม่ไม่อยู่ในพื้นที่เกิน 100 เมตร</td><td>' + fmt(count2) + '</td><td>' + fmt1(pct2) + '%</td></tr>';
+    renderCountTable(els.outsideAreaTableBody, rangeCases(), function (c) { return c.cause || "ไม่ระบุ"; }, "ไม่มีเคสในช่วงที่เลือก");
   }
 
-  /* ---------------------------------------------------------
-     Render: Recent Alerts
-     --------------------------------------------------------- */
-  function formatHoursAgo(hoursAgo) {
-    if (hoursAgo < 1) return "เมื่อสักครู่";
-    if (hoursAgo < 24) return hoursAgo + " ชั่วโมงที่แล้ว";
-    return Math.floor(hoursAgo / 24) + " วันที่แล้ว";
-  }
-
+  // การแจ้งเตือน = กลุ่มเคสที่พบในช่วงที่เลือก (จากการจัดกลุ่มอัตโนมัติ) + เคสรายใหม่วันนี้
   function renderAlerts() {
-    var filtered = ALERTS.filter(function (a) {
-      var matchesDisease = state.disease === "all" || a.diseaseId === state.disease;
-      var matchesZone = state.zone === "all" || a.zoneId === state.zone;
-      var matchesRange = (a.hoursAgo / 24) <= state.range;
-      return matchesDisease && matchesZone && matchesRange;
+    var list = rangeCases();
+    var groups = {};
+    list.forEach(function (c) { if (c.clusterId) (groups[c.clusterId] = groups[c.clusterId] || []).push(c); });
+    var items = Object.keys(groups).map(function (id) {
+      var members = groups[id];
+      var last = members.reduce(function (m, c) { return c.onset > m ? c.onset : m; }, members[0].onset);
+      var zones = {};
+      members.forEach(function (c) { if (c.community) zones[c.community] = true; });
+      return { severity: "danger", title: members[0].diseaseName, badge: "กลุ่มเคส",
+        message: "พบกลุ่มเคส " + members.length + " ราย บ้านห่างกันไม่เกิน 100 ม. เริ่มป่วยห่างกันไม่เกิน 14 วัน",
+        where: Object.keys(zones).length ? "ชุมชน" + Object.keys(zones).join(", ") : "นอกพื้นที่ / ไม่ระบุชุมชน", date: last };
     });
-
-    els.alertList.innerHTML = "";
-
-    if (filtered.length === 0) {
-      var empty = document.createElement("div");
-      empty.className = "empty-state";
-      empty.textContent = "ไม่พบการแจ้งเตือนตามเงื่อนไขตัวกรองที่เลือก";
-      els.alertList.appendChild(empty);
+    data.cases.filter(function (c) { return matchesDiseaseZone(c) && sameDay(c.reported, today()); }).forEach(function (c) {
+      items.push({ severity: "warning", title: c.diseaseName, badge: "รายใหม่วันนี้",
+        message: "รับแจ้งผู้ป่วยรายใหม่" + (c.inArea ? "" : " (ที่อยู่นอกพื้นที่)"),
+        where: c.community ? "ชุมชน" + c.community : "นอกพื้นที่ / ไม่ระบุชุมชน", date: c.reported });
+    });
+    items.sort(function (a, b) { return b.date - a.date; });
+    if (!items.length) {
+      els.alertList.innerHTML = '<div class="empty-state">ไม่พบกลุ่มเคสหรือผู้ป่วยรายใหม่วันนี้ตามตัวกรองที่เลือก</div>';
       return;
     }
-
-    filtered.forEach(function (a) {
-      var diseaseName = DISEASES.filter(function (d) { return d.id === a.diseaseId; })[0].name;
-      var zoneName = ZONES.filter(function (z) { return z.id === a.zoneId; })[0].name;
+    els.alertList.innerHTML = items.map(function (a) {
       var iconPath = a.severity === "danger"
         ? '<path d="M12 9v4M12 17h.01"></path><path d="M10.3 3.9 2.5 17a2 2 0 0 0 1.7 3h15.6a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0Z"></path>'
         : '<path d="M12 8v5M12 17h.01"></path><circle cx="12" cy="12" r="9"></circle>';
-
-      var item = document.createElement("div");
-      item.className = "alert-item";
-      item.innerHTML =
-        '<div class="alert-icon badge-' + a.severity + '">' +
-          '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">' + iconPath + '</svg>' +
-        '</div>' +
-        '<div class="alert-body">' +
-          '<div class="alert-top-row">' +
-            '<span class="alert-title">' + diseaseName + '</span>' +
-            '<span class="badge badge-' + a.severity + '">' + (a.severity === "danger" ? "วิกฤต" : "เฝ้าระวัง") + '</span>' +
-          '</div>' +
-          '<p class="body-secondary" style="font-size:14px;color:var(--color-text-primary)">' + a.message + '</p>' +
-          '<div class="alert-meta">' +
-            '<span>' + zoneName + ' · ชุมชน' + a.community + '</span>' +
-            '<span>' + formatHoursAgo(a.hoursAgo) + '</span>' +
-          '</div>' +
-        '</div>';
-      els.alertList.appendChild(item);
-    });
+      return '<div class="alert-item"><div class="alert-icon badge-' + a.severity + '">' +
+          '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">' + iconPath + "</svg></div>" +
+        '<div class="alert-body"><div class="alert-top-row"><span class="alert-title">' + escapeHtml(a.title) + "</span>" +
+          '<span class="badge badge-' + a.severity + '">' + a.badge + "</span></div>" +
+          '<p class="body-secondary" style="font-size:14px;color:var(--color-text-primary)">' + escapeHtml(a.message) + "</p>" +
+          '<div class="alert-meta"><span>' + escapeHtml(a.where) + "</span><span>" + thaiDatePart(a.date) + " " + (a.date.getFullYear() + 543) + "</span></div>" +
+        "</div></div>";
+    }).join("");
   }
 
-  /* ---------------------------------------------------------
-     Render all + wire up events
-     --------------------------------------------------------- */
   function renderAll() {
+    renderLoadStatus();
     renderDateRangeNote();
     renderStatTiles();
-    renderRateCard();
     renderGenderTable();
     renderZoneGrid();
     renderChart();
@@ -1146,37 +625,31 @@
     renderAlerts();
   }
 
+  function onCasesReady(detail) {
+    data.loaded = true;
+    data.error = detail.error || null;
+    data.cases = (detail.cases || []).map(toDashCase);
+    data.excludedNoOnset = detail.excludedNoOnset || 0;
+    populateFilters();
+    renderAll();
+  }
+
   function init() {
     populateFilters();
-    els.filterDisease.value = state.disease;
-    els.filterZone.value = state.zone;
     els.filterRange.value = String(state.range);
-
-    els.filterDisease.addEventListener("change", function () {
-      state.disease = els.filterDisease.value;
-      renderAll();
-    });
-    els.filterZone.addEventListener("change", function () {
-      state.zone = els.filterZone.value;
-      renderAll();
-    });
-    els.filterRange.addEventListener("change", function () {
-      state.range = parseInt(els.filterRange.value, 10);
-      renderAll();
-    });
+    els.filterDisease.addEventListener("change", function () { state.disease = els.filterDisease.value; renderAll(); });
+    els.filterZone.addEventListener("change", function () { state.zone = els.filterZone.value; renderAll(); });
+    els.filterRange.addEventListener("change", function () { state.range = parseInt(els.filterRange.value, 10); renderAll(); });
     els.btnReset.addEventListener("click", function () {
-      state.disease = "all";
-      state.zone = "all";
-      state.range = 14;
-      els.filterDisease.value = state.disease;
-      els.filterZone.value = state.zone;
-      els.filterRange.value = String(state.range);
+      state.disease = "all"; state.zone = "all"; state.range = 14;
+      els.filterDisease.value = state.disease; els.filterZone.value = state.zone; els.filterRange.value = String(state.range);
       renderAll();
     });
-
     els.zoneGrid.addEventListener("click", onZoneGridClick);
-
+    document.addEventListener("aidsrp:cases-loading", function () { data.loaded = false; renderLoadStatus(); });
+    document.addEventListener("aidsrp:cases-ready", function (e) { onCasesReady(e.detail || {}); });
     renderAll();
+    if (window.AidsrpCases && window.AidsrpCases.last) onCasesReady(window.AidsrpCases.last);
   }
 
   document.addEventListener("DOMContentLoaded", init);
