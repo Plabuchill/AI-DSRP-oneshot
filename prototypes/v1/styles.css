@@ -2230,7 +2230,12 @@ main.content-wrap {
   }
 }
 
+.kpi-grid-3 {
+  grid-template-columns: repeat(3, 1fr);
+}
+
 @media (max-width: 720px) {
+  .kpi-grid-3,
   .kpi-grid-5 {
     grid-template-columns: 1fr;
   }

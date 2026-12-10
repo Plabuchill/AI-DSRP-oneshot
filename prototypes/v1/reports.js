@@ -1,338 +1,324 @@
 /* =========================================================
    AI Disease Surveillance & Response Platform
-   Reports — mock executive summary (daily/weekly toggle), KPI
-   cards, generated summary text, and send-history log.
-   (separate script: own DOM/state, no cross-page import; KPI
-   numbers are standalone mock values chosen to stay consistent
-   in spirit with the other v1 pages' mock data wherever possible
-   — see BUILD-PLAN.md รอบ 6 assumption — not a live query across
-   pages.)
+   Reports — รายงานสรุปผู้บริหาร (รายวัน / รายสัปดาห์)
+
+   ข้อมูลจริงจาก Google Sheet ผ่าน sheet-cases.js (event aidsrp:cases-ready) — ผู้ใช้กำหนด 2026-12-10:
+     - จำนวนเคส: แท็บ "ทะเบียนผู้ป่วย" นับตามวันที่รับแจ้ง (วันที่พบ/วันที่รับ) ในช่วงรายงาน
+       เทียบกับช่วงก่อนหน้าที่ยาวเท่ากัน
+     - พ่นแล้ว: แท็บ "แผนควบคุมโรค" (จุดที่ใช้ในแผน × รอบ Day 0/1/7 ที่ติ๊กพ่นแล้ว) — สถานะปัจจุบัน
+     - รูปผ่าน QC: แท็บ "รูปภาคสนาม" ที่ถ่ายในช่วงรายงาน (พิกัดและเวลาตรง หรือตรวจสอบด้วยมือแล้ว)
+     - HI/CI และรายงานสอบสวนที่ส่งแล้ว ยังไม่มีข้อมูลจริง จึงไม่แสดง
+     - ข้อความรายงาน: ยอดรวม + แยกย่อย (ทีม/ชุมชน/โรค/กลุ่มเคส) ไม่มีชื่อผู้ป่วย
+   ต้องโหลด register-fields.js และ team-routing.js ก่อนไฟล์นี้
    ========================================================= */
 (function () {
   "use strict";
 
   function escapeHtml(value) {
-    return String(value)
-      .replace(/&/g, "&amp;")
-      .replace(/</g, "&lt;")
-      .replace(/>/g, "&gt;")
-      .replace(/"/g, "&quot;");
+    return String(value).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
   }
 
-  /* ---------------------------------------------------------
-     Thai date/time formatting for "now" timestamps
-     --------------------------------------------------------- */
   var THAI_MONTHS = ["ม.ค.", "ก.พ.", "มี.ค.", "เม.ย.", "พ.ค.", "มิ.ย.", "ก.ค.", "ส.ค.", "ก.ย.", "ต.ค.", "พ.ย.", "ธ.ค."];
-
   function pad2(n) { return n < 10 ? "0" + n : String(n); }
-
-  function formatThaiDateTime(date) {
-    var d = date.getDate();
-    var m = THAI_MONTHS[date.getMonth()];
-    var y = date.getFullYear() + 543;
-    return d + " " + m + " " + y + ", " + pad2(date.getHours()) + ":" + pad2(date.getMinutes()) + " น.";
+  function thaiDate(d) { return d.getDate() + " " + THAI_MONTHS[d.getMonth()] + " " + (d.getFullYear() + 543); }
+  function formatThaiDateTime(date) { return thaiDate(date) + ", " + pad2(date.getHours()) + ":" + pad2(date.getMinutes()) + " น."; }
+  function startOfDay(d) { var x = new Date(d.getTime()); x.setHours(0, 0, 0, 0); return x; }
+  function addDays(d, n) { var x = new Date(d.getTime()); x.setDate(x.getDate() + n); return x; }
+  function rangeText(from, to) {
+    if (from.getTime() === to.getTime()) return thaiDate(from);
+    if (from.getMonth() === to.getMonth() && from.getFullYear() === to.getFullYear()) return from.getDate() + "–" + thaiDate(to);
+    return thaiDate(from) + " – " + thaiDate(to);
+  }
+  // ค่าวันที่จากชีต อาจเป็น "yyyy-MM-dd HH:mm" หรือข้อความวันที่แบบอื่น
+  function parseSheetDate(v) {
+    if (!v) return null;
+    if (v instanceof Date) return v;
+    var m = String(v).match(/^(\d{4})-(\d{2})-(\d{2})/);
+    if (m) return new Date(+m[1], +m[2] - 1, +m[3]);
+    var d = new Date(v);
+    return isNaN(d) ? null : d;
   }
 
   var ICON_SEND = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M22 2 11 13"></path><path d="M22 2 15 22l-4-9-9-4 20-7Z"></path></svg>';
-  var ICON_CHECK = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"></path></svg>';
   var ICON_DOWNLOAD = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v13"></path><path d="M7 12l5 5 5-5"></path><path d="M4 21h16"></path></svg>';
 
-  /* ---------------------------------------------------------
-     Mock KPI data per period. Sourced/kept consistent where
-     possible with:
-       - จำนวนเคสรวม (daily): CASES.length in case-intake.js (6
-         mock cases received via Case Intake) — weekly adds a
-         cumulative estimate across the week including the cases
-         under investigation in case-analysis.js (9 cases).
-       - พื้นที่ควบคุมโรคแล้ว (พ่นแล้ว): TEAMS status in
-         field-tracking.js (4 teams/zones planned, 1 "พ่นแล้ว" today).
-       - รูปถ่ายผ่าน QC: PHOTOS array in field-tracking.js
-         (8 photos, 6 pass location+time match today).
-       - HI/CI: standard dengue-vector epidemiology mock indices
-         (House Index / Container Index); HI < 10 is treated as
-         "อยู่ในเกณฑ์ควบคุมได้" per WHO/DDC guidance used for the
-         report wording only (not a live calculation).
-       - รายงานสอบสวนที่ส่งแล้ว: standalone mock count aligned in
-         spirit with the "ส่งให้ผู้บริหาร" action in case-analysis.js,
-         not read from its live state.
-     --------------------------------------------------------- */
-  var PERIOD_DATA = {
-    daily: {
-      label: "รายวัน",
-      rangeLabel: "ข้อมูล ณ วันที่ 20 ส.ค. 2569",
-      reportRangeText: "วันนี้ (20 ส.ค. 2569)",
-      totalCases: 6,
-      totalCasesTrendPct: 20,
-      totalCasesTrendLabel: "เทียบเมื่อวาน",
-      sprayedDone: 1,
-      sprayedTotal: 4,
-      qcPass: 6,
-      qcTotal: 8,
-      hi: 7,
-      ci: 3,
-      reportsSent: 2
-    },
-    weekly: {
-      label: "รายสัปดาห์",
-      rangeLabel: "ข้อมูลสะสม 14–20 ส.ค. 2569",
-      reportRangeText: "สัปดาห์นี้ (14–20 ส.ค. 2569)",
-      totalCases: 34,
-      totalCasesTrendPct: -8,
-      totalCasesTrendLabel: "เทียบสัปดาห์ก่อนหน้า",
-      sprayedDone: 3,
-      sprayedTotal: 4,
-      qcPass: 42,
-      qcTotal: 51,
-      hi: 9,
-      ci: 4,
-      reportsSent: 5
-    }
+  var PERIODS = {
+    daily: { label: "รายวัน", days: 1, compare: "เทียบเมื่อวาน" },
+    weekly: { label: "รายสัปดาห์", days: 7, compare: "เทียบ 7 วันก่อนหน้า" }
   };
 
-  /* ---------------------------------------------------------
-     Mock report send-history log (static, spans both report
-     types — not filtered by the daily/weekly toggle above)
-     --------------------------------------------------------- */
-  var HISTORY = [
-    { dateLabel: "20 ส.ค. 2569 (รายวัน)", type: "รายงานประจำวัน", channel: "LINE (กลุ่มผู้บริหาร)", status: "sent" },
-    { dateLabel: "19 ส.ค. 2569 (รายวัน)", type: "รายงานประจำวัน", channel: "LINE (กลุ่มผู้บริหาร)", status: "sent" },
-    { dateLabel: "18 ส.ค. 2569 (รายวัน)", type: "รายงานประจำวัน", channel: "PDF (อีเมล)", status: "sent" },
-    { dateLabel: "13–19 ส.ค. 2569 (รายสัปดาห์)", type: "รายงานประจำสัปดาห์", channel: "LINE + PDF (กลุ่มผู้บริหาร)", status: "sent" },
-    { dateLabel: "6–12 ส.ค. 2569 (รายสัปดาห์)", type: "รายงานประจำสัปดาห์", channel: "PDF (อีเมล)", status: "sent" }
-  ];
-
-  var STATUS_LABEL = { sent: "ส่งแล้ว" };
-
-  /* ---------------------------------------------------------
-     State
-     --------------------------------------------------------- */
-  var state = {
-    period: "daily"
-  };
-
+  var state = { period: "daily" };
+  var data = { loaded: false, error: null, cases: [], clusters: [], state: {} };
   var lineSentAtLabel = "";
   var pdfDownloadedAtLabel = "";
 
-  /* ---------------------------------------------------------
-     DOM refs
-     --------------------------------------------------------- */
   var els = {
     btnPeriodDaily: document.getElementById("btn-period-daily"),
     btnPeriodWeekly: document.getElementById("btn-period-weekly"),
     periodRangeNote: document.getElementById("period-range-note"),
-
+    loadStatus: document.getElementById("reports-load-status"),
     kpiTotalCases: document.getElementById("kpi-total-cases"),
     kpiTotalCasesTrend: document.getElementById("kpi-total-cases-trend"),
     kpiSprayedPct: document.getElementById("kpi-sprayed-pct"),
     kpiSprayedPctNote: document.getElementById("kpi-sprayed-pct-note"),
     kpiQcPct: document.getElementById("kpi-qc-pct"),
     kpiQcPctNote: document.getElementById("kpi-qc-pct-note"),
-    kpiHici: document.getElementById("kpi-hici"),
-    kpiHiciNote: document.getElementById("kpi-hici-note"),
-    kpiReportsSent: document.getElementById("kpi-reports-sent"),
-    kpiReportsSentNote: document.getElementById("kpi-reports-sent-note"),
-
     btnGenerateSummary: document.getElementById("btn-generate-summary"),
     summaryTextarea: document.getElementById("summary-textarea"),
     btnSendLine: document.getElementById("btn-send-line"),
     btnDownloadPdf: document.getElementById("btn-download-pdf"),
-    summaryStatus: document.getElementById("summary-status"),
-
-    historySubtitle: document.getElementById("history-subtitle"),
-    historyTableBody: document.getElementById("history-table-body")
+    summaryStatus: document.getElementById("summary-status")
   };
 
-  /* ---------------------------------------------------------
-     Render: period toggle buttons + range note
-     --------------------------------------------------------- */
+  /* ---------- Period ---------- */
+  function periodRange() {
+    var p = PERIODS[state.period];
+    var to = startOfDay(new Date());
+    var from = addDays(to, -(p.days - 1));
+    return { from: from, to: to, prevFrom: addDays(from, -p.days), prevTo: addDays(from, -1) };
+  }
+  function inRange(d, from, to) {
+    if (!d) return false;
+    var x = startOfDay(d);
+    return x >= from && x <= to;
+  }
+  function reportedDate(c) { return c.found || c.onset || null; }
+
+  /* ---------- Metrics ---------- */
+  function placeOf(c) {
+    var T = window.AidsrpTeams;
+    var home = T ? T.match({ community: c.community }) : null;
+    var work = !home && T ? T.match({ community: (c.row || {}).workCommunity }) : null;
+    var m = home || work;
+    return { inArea: !!home, community: m ? m.community : "", teamId: m ? m.team : 0 };
+  }
+
+  function diseaseOf(c) {
+    var code = String(c.diseaseId || "");
+    if (["26", "27", "66"].indexOf(code) !== -1) return "ไข้เลือดออก" + (c.diseaseName ? " " + c.diseaseName : "");
+    return c.diseaseName || ("รหัสโรค " + code);
+  }
+
+  function countBy(list, fn) {
+    var out = {};
+    list.forEach(function (x) { var k = fn(x); if (k) out[k] = (out[k] || 0) + 1; });
+    return Object.keys(out).map(function (k) { return { key: k, n: out[k] }; })
+      .sort(function (a, b) { return b.n - a.n || a.key.localeCompare(b.key, "th"); });
+  }
+
+  function computeMetrics() {
+    var r = periodRange();
+    var cases = data.cases.filter(function (c) { return inRange(reportedDate(c), r.from, r.to); });
+    var prev = data.cases.filter(function (c) { return inRange(reportedDate(c), r.prevFrom, r.prevTo); }).length;
+    var places = cases.map(function (c) { return { c: c, p: placeOf(c) }; });
+
+    var clusters = data.clusters.filter(function (cl) {
+      return cl.cases.some(function (c) { return inRange(reportedDate(c), r.from, r.to); }) || inRange(cl.lastOnset, r.from, r.to);
+    });
+
+    var plan = ((data.state && data.state.controlPlan) || []).filter(function (row) { return row.active === "Y"; });
+    var roundsDone = 0;
+    plan.forEach(function (row) { ["day0Done", "day1Done", "day7Done"].forEach(function (k) { if (row[k] === "Y") roundsDone++; }); });
+
+    var photos = ((data.state && data.state.fieldPhotos) || []).filter(function (ph) { return inRange(parseSheetDate(ph.takenAt), r.from, r.to); });
+    var qcPass = photos.filter(function (ph) { return (ph.locationOk === "Y" && ph.timeOk === "Y") || ph.checked === "Y"; }).length;
+    var qcWait = photos.filter(function (ph) { return !(ph.locationOk === "Y" && ph.timeOk === "Y") && ph.checked !== "Y"; }).length;
+
+    var alertRows = {};
+    ((data.state && data.state.alerts) || []).forEach(function (a) { if (a.alertId) alertRows[a.alertId] = a.status; });
+    var alertCount = { new: 0, in_progress: 0, closed: 0 };
+    cases.forEach(function (c) { alertCount[alertRows["CASE-" + c.caseId] || "new"]++; });
+    clusters.forEach(function (cl) { alertCount[alertRows[cl.clusterId] || "new"]++; });
+
+    return {
+      range: r, total: cases.length, prev: prev,
+      inArea: places.filter(function (x) { return x.p.inArea; }).length,
+      byTeam: countBy(places, function (x) { return x.p.teamId ? "ทีมสอบสวนโรค เขต " + x.p.teamId : "นอกพื้นที่ / ไม่ระบุชุมชน"; }),
+      byCommunity: countBy(places, function (x) { return x.p.community ? "ชุมชน" + x.p.community : ""; }),
+      byDisease: countBy(cases, diseaseOf),
+      clusters: clusters,
+      planPoints: plan.length, roundsDone: roundsDone, roundsTotal: plan.length * 3,
+      photos: photos.length, qcPass: qcPass, qcWait: qcWait,
+      alerts: alertCount
+    };
+  }
+
+  function pct(part, total) { return total === 0 ? 0 : Math.round((part / total) * 100); }
+  function trendInfo(now, prev) {
+    if (prev === 0) return { cls: now > 0 ? "up-bad" : "neutral", text: now > 0 ? "▲ เพิ่มจาก 0 ราย" : "– ไม่มีเคสทั้งสองช่วง", word: now > 0 ? "เพิ่มขึ้นจาก 0 ราย" : "ทรงตัว" };
+    var ch = Math.round(((now - prev) / prev) * 100);
+    var word = ch > 0 ? "เพิ่มขึ้น " + ch + "%" : (ch < 0 ? "ลดลง " + Math.abs(ch) + "%" : "ทรงตัว");
+    return { cls: ch > 0 ? "up-bad" : (ch < 0 ? "down-good" : "neutral"), text: (ch > 0 ? "▲ " : ch < 0 ? "▼ " : "– ") + Math.abs(ch) + "% (เดิม " + prev + " ราย)", word: word + " จาก " + prev + " ราย" };
+  }
+
+  /* ---------- Render ---------- */
   function renderPeriodToggle() {
     var isDaily = state.period === "daily";
-
     els.btnPeriodDaily.className = "btn " + (isDaily ? "btn-primary" : "btn-outline") + " period-toggle-btn";
     els.btnPeriodDaily.setAttribute("aria-pressed", isDaily ? "true" : "false");
     els.btnPeriodWeekly.className = "btn " + (!isDaily ? "btn-primary" : "btn-outline") + " period-toggle-btn";
     els.btnPeriodWeekly.setAttribute("aria-pressed", !isDaily ? "true" : "false");
-
-    els.periodRangeNote.textContent = PERIOD_DATA[state.period].rangeLabel;
+    var r = periodRange();
+    els.periodRangeNote.textContent = (isDaily ? "ข้อมูล ณ วันที่ " : "ข้อมูลสะสม ") + rangeText(r.from, r.to) + " (ตามวันที่รับแจ้ง)";
   }
 
-  /* ---------------------------------------------------------
-     Render: KPI cards
-     --------------------------------------------------------- */
-  function pct(part, total) {
-    return total === 0 ? 0 : Math.round((part / total) * 100);
-  }
-
-  function setTrendBadge(el, pctChange, label) {
-    var cls, arrow;
-    if (pctChange > 0) { cls = "up-bad"; arrow = "▲"; }
-    else if (pctChange < 0) { cls = "down-good"; arrow = "▼"; }
-    else { cls = "neutral"; arrow = "–"; }
-    el.className = "kpi-trend " + cls;
-    el.textContent = arrow + " " + Math.abs(pctChange) + "% " + label;
+  function renderLoadStatus() {
+    if (!els.loadStatus) return;
+    if (!data.loaded) { els.loadStatus.className = "body-secondary"; els.loadStatus.textContent = "กำลังโหลดข้อมูลจากทะเบียนผู้ป่วย (Google Sheet)..."; return; }
+    if (data.error) { els.loadStatus.className = "body-secondary upload-ocr-status-error"; els.loadStatus.textContent = data.error; return; }
+    els.loadStatus.className = "body-secondary";
+    els.loadStatus.textContent = "ข้อมูลจริงจากแท็บ \"ทะเบียนผู้ป่วย\" " + data.cases.length + " ราย · แผนควบคุมโรค · รูปภาคสนาม · การแจ้งเตือน";
   }
 
   function renderKPIs() {
-    var d = PERIOD_DATA[state.period];
+    renderLoadStatus();
+    btnGenerateEnabled();
+    if (!data.loaded) {
+      [els.kpiTotalCases, els.kpiSprayedPct, els.kpiQcPct].forEach(function (el) { el.textContent = "--"; });
+      return;
+    }
+    var m = computeMetrics(), p = PERIODS[state.period];
+    els.kpiTotalCases.textContent = m.total.toLocaleString("th-TH") + " ราย";
+    var t = trendInfo(m.total, m.prev);
+    els.kpiTotalCasesTrend.className = "kpi-trend " + t.cls;
+    els.kpiTotalCasesTrend.textContent = t.text + " " + p.compare;
 
-    els.kpiTotalCases.textContent = d.totalCases.toLocaleString("th-TH") + " ราย";
-    setTrendBadge(els.kpiTotalCasesTrend, d.totalCasesTrendPct, d.totalCasesTrendLabel);
-
-    var sprayedPct = pct(d.sprayedDone, d.sprayedTotal);
-    els.kpiSprayedPct.textContent = sprayedPct + "%";
+    els.kpiSprayedPct.textContent = m.roundsTotal ? pct(m.roundsDone, m.roundsTotal) + "%" : "--";
     els.kpiSprayedPctNote.className = "kpi-trend neutral";
-    els.kpiSprayedPctNote.textContent = d.sprayedDone + " จาก " + d.sprayedTotal + " โซนที่วางแผนไว้";
+    els.kpiSprayedPctNote.textContent = m.roundsTotal
+      ? "พ่นแล้ว " + m.roundsDone + " จาก " + m.roundsTotal + " รอบ (" + m.planPoints + " จุดในแผน · สถานะปัจจุบัน)"
+      : "ยังไม่มีจุดพ่นในแผนควบคุมโรค";
 
-    var qcPct = pct(d.qcPass, d.qcTotal);
-    var qcFail = d.qcTotal - d.qcPass;
-    els.kpiQcPct.textContent = qcPct + "%";
-    els.kpiQcPctNote.className = "kpi-trend " + (qcFail > 0 ? "badge-warning" : "badge-success");
-    els.kpiQcPctNote.textContent = d.qcPass + " จาก " + d.qcTotal + " รูป" + (qcFail > 0 ? " · ต้องตรวจสอบเพิ่ม " + qcFail + " รูป" : " · ผ่านทั้งหมด");
-
-    els.kpiHici.textContent = d.hi + " / " + d.ci;
-    var hiOk = d.hi < 10;
-    els.kpiHiciNote.className = "kpi-trend " + (hiOk ? "badge-success" : "badge-warning");
-    els.kpiHiciNote.textContent = "HI " + d.hi + " · CI " + d.ci + " — " + (hiOk ? "อยู่ในเกณฑ์ควบคุมได้ (HI < 10)" : "ควรเร่งสำรวจ/ทำลายแหล่งเพาะพันธุ์ลูกน้ำยุงลาย");
-
-    els.kpiReportsSent.textContent = d.reportsSent + " ฉบับ";
-    els.kpiReportsSentNote.className = "kpi-trend neutral";
-    els.kpiReportsSentNote.textContent = "ส่งผู้บริหารแล้วในช่วงนี้";
+    els.kpiQcPct.textContent = m.photos ? pct(m.qcPass, m.photos) + "%" : "--";
+    els.kpiQcPctNote.className = "kpi-trend " + (!m.photos ? "neutral" : (m.qcWait > 0 ? "badge-warning" : "badge-success"));
+    els.kpiQcPctNote.textContent = m.photos
+      ? m.qcPass + " จาก " + m.photos + " รูป" + (m.qcWait > 0 ? " · รอตรวจสอบด้วยมือ " + m.qcWait + " รูป" : " · ผ่านทั้งหมด")
+      : "ไม่มีรูปภาคสนามในช่วงนี้";
   }
 
-  /* ---------------------------------------------------------
-     Summary report text generation — template filled in from
-     the current period's KPI values (not free-form AI
-     generation, see BUILD-PLAN.md assumption)
-     --------------------------------------------------------- */
+  function btnGenerateEnabled() { els.btnGenerateSummary.disabled = !data.loaded || !!data.error; }
+
+  function listLine(items, max) {
+    if (!items.length) return "-";
+    var shown = items.slice(0, max).map(function (x) { return x.key + " " + x.n + " ราย"; });
+    return shown.join(", ") + (items.length > max ? " และอื่นๆ อีก " + (items.length - max) + " รายการ" : "");
+  }
+
   function buildSummaryText() {
-    var d = PERIOD_DATA[state.period];
-    var sprayedPct = pct(d.sprayedDone, d.sprayedTotal);
-    var qcPct = pct(d.qcPass, d.qcTotal);
-    var qcFail = d.qcTotal - d.qcPass;
-    var hiOk = d.hi < 10;
-    var trendWord = d.totalCasesTrendPct > 0 ? "เพิ่มขึ้น" : (d.totalCasesTrendPct < 0 ? "ลดลง" : "ทรงตัว");
+    var m = computeMetrics(), p = PERIODS[state.period], t = trendInfo(m.total, m.prev);
+    var clusterLines = m.clusters.map(function (cl) {
+      var comm = {};
+      cl.cases.forEach(function (c) { var x = placeOf(c); if (x.community) comm[x.community] = true; });
+      return "   - " + cl.clusterId + " " + cl.disease + " " + cl.cases.length + " ราย" +
+        (Object.keys(comm).length ? " ชุมชน" + Object.keys(comm).join(", ") : "") +
+        " (เริ่มป่วย " + rangeText(startOfDay(cl.firstOnset), startOfDay(cl.lastOnset)) + ")";
+    });
+    var recs = [];
+    if (m.clusters.length) recs.push("เร่งควบคุมโรคในพื้นที่กลุ่มเคส " + m.clusters.length + " กลุ่มให้ครบรอบ Day 0/1/7");
+    if (m.alerts.new) recs.push("มอบหมายทีมรับผิดชอบการแจ้งเตือนที่ยังไม่มอบหมาย " + m.alerts.new + " รายการ");
+    if (m.roundsTotal && m.roundsDone < m.roundsTotal) recs.push("ติดตามรอบพ่นที่ยังไม่ทำอีก " + (m.roundsTotal - m.roundsDone) + " รอบ");
+    if (m.qcWait) recs.push("ตรวจสอบรูปภาคสนามที่พิกัด/เวลาไม่ตรงด้วยมือ " + m.qcWait + " รูป");
+    if (!recs.length) recs.push("เฝ้าระวังต่อเนื่องตามปกติ");
 
     var lines = [
-      "รายงานสรุปสถานการณ์เฝ้าระวังและควบคุมโรค (" + d.label + ")",
-      "ช่วงเวลา: " + d.reportRangeText,
+      "รายงานสรุปสถานการณ์เฝ้าระวังและควบคุมโรค (" + p.label + ")",
+      "ช่วงเวลา: " + rangeText(m.range.from, m.range.to) + " (นับตามวันที่รับแจ้ง)",
       "สร้างเมื่อ: " + formatThaiDateTime(new Date()),
       "",
-      "1. ภาพรวมจำนวนผู้ป่วย",
-      "   จำนวนเคสรวมในช่วงนี้: " + d.totalCases + " ราย (" + trendWord + " " + Math.abs(d.totalCasesTrendPct) + "% " + d.totalCasesTrendLabel + ")",
+      "1. ภาพรวมผู้ป่วย",
+      "   ผู้ป่วยรายใหม่: " + m.total + " ราย (" + t.word + " " + p.compare + ")",
+      "   ในพื้นที่เทศบาล " + m.inArea + " ราย · นอกพื้นที่ " + (m.total - m.inArea) + " ราย",
+      "   แยกตามโรค: " + listLine(m.byDisease, 5),
+      "   แยกตามทีมรับผิดชอบ: " + listLine(m.byTeam, 6),
+      "   ชุมชนที่พบผู้ป่วยมากที่สุด: " + listLine(m.byCommunity, 5),
       "",
-      "2. สถานะควบคุมโรค (พ่นสารเคมีกำจัดยุงลาย)",
-      "   พื้นที่ที่ปฏิบัติงานพ่นสารเคมีแล้ว: " + d.sprayedDone + " จาก " + d.sprayedTotal + " โซนที่วางแผนไว้ (" + sprayedPct + "%)",
+      "2. กลุ่มเคส (บ้านห่างกันไม่เกิน 100 ม. เริ่มป่วยห่างกันไม่เกิน 14 วัน): " + m.clusters.length + " กลุ่ม"
+    ].concat(clusterLines).concat([
       "",
-      "3. คุณภาพข้อมูลภาคสนาม (AI Vision QC)",
-      "   รูปถ่ายยืนยันที่ผ่านการตรวจสอบพิกัด/เวลาอัตโนมัติ: " + d.qcPass + " จาก " + d.qcTotal + " รูป (" + qcPct + "%)" +
-        (qcFail > 0 ? " — เหลือ " + qcFail + " รูปที่ต้องตรวจสอบด้วยมือ" : " — ผ่านครบทุกรูป"),
+      "3. การแจ้งเตือนและการตอบสนอง (ผู้ป่วย/กลุ่มเคสในช่วงนี้)",
+      "   ยังไม่มอบหมาย " + m.alerts.new + " · กำลังดำเนินการ " + m.alerts.in_progress + " · ปิดเคสแล้ว " + m.alerts.closed,
       "",
-      "4. ดัชนีลูกน้ำยุงลาย (HI/CI)",
-      "   House Index (HI): " + d.hi + "   Container Index (CI): " + d.ci,
-      "   สถานะ: " + (hiOk
-        ? "อยู่ในเกณฑ์ควบคุมได้ (HI ต่ำกว่า 10)"
-        : "เกินเกณฑ์ที่ควบคุมได้ (HI ตั้งแต่ 10 ขึ้นไป) ควรเร่งดำเนินการสำรวจและทำลายแหล่งเพาะพันธุ์ลูกน้ำยุงลายเพิ่มเติม"),
+      "4. การควบคุมโรค (พ่นสารเคมีกำจัดยุงลาย) — สถานะปัจจุบันของแผน",
+      m.roundsTotal
+        ? "   พ่นแล้ว " + m.roundsDone + " จาก " + m.roundsTotal + " รอบ (" + pct(m.roundsDone, m.roundsTotal) + "%) จาก " + m.planPoints + " จุดในแผน"
+        : "   ยังไม่มีจุดพ่นในแผนควบคุมโรค",
       "",
-      "5. รายงานสอบสวนโรค",
-      "   ส่งให้ผู้บริหารแล้วในช่วงนี้: " + d.reportsSent + " ฉบับ",
+      "5. รูปถ่ายยืนยันภาคสนามในช่วงนี้",
+      m.photos
+        ? "   ผ่านการตรวจสอบ " + m.qcPass + " จาก " + m.photos + " รูป (" + pct(m.qcPass, m.photos) + "%)" + (m.qcWait ? " — รอตรวจสอบด้วยมือ " + m.qcWait + " รูป" : "")
+        : "   ไม่มีรูปถ่ายในช่วงนี้",
       "",
-      "ข้อเสนอแนะ: ทีมควบคุมโรคควรเร่งปฏิบัติงานในโซนที่ยังไม่ได้พ่นสารเคมีให้ครบตามแผน และทีมภาคสนามควรตรวจสอบรูปถ่ายที่พิกัด/เวลาไม่ตรงด้วยมือโดยเร็ว เพื่อยืนยันความครอบคลุมของการควบคุมโรคในพื้นที่",
+      "ข้อเสนอแนะ: " + recs.join(" · "),
       "",
-      "หมายเหตุ: รายงานนี้สร้างจากตัวชี้วัดรวมของทุกทีมในระบบ โปรดตรวจสอบความถูกต้องและปรับแก้ก่อนส่งให้ผู้บริหารจริง"
-    ];
+      "หมายเหตุ: สร้างจากข้อมูลในทะเบียนผู้ป่วยและแท็บที่เกี่ยวข้อง (ไม่มีชื่อผู้ป่วย) โปรดตรวจสอบก่อนส่งผู้บริหาร"
+    ]);
     return lines.join("\n");
   }
 
+  function resetDraft() {
+    els.summaryTextarea.value = "";
+    els.btnSendLine.disabled = true;
+    els.btnDownloadPdf.disabled = true;
+    lineSentAtLabel = ""; pdfDownloadedAtLabel = "";
+    renderSummaryStatus();
+  }
+
   function generateSummary() {
+    if (!data.loaded) return;
     els.summaryTextarea.value = buildSummaryText();
-    lineSentAtLabel = "";
-    pdfDownloadedAtLabel = "";
+    lineSentAtLabel = ""; pdfDownloadedAtLabel = "";
     els.btnSendLine.disabled = false;
     els.btnDownloadPdf.disabled = false;
     renderSummaryStatus();
   }
 
-  /* ---------------------------------------------------------
-     Send/download mock actions — status badges with timestamp
-     --------------------------------------------------------- */
   function renderSummaryStatus() {
     var parts = [];
-    if (lineSentAtLabel) {
-      parts.push('<span class="badge badge-confirmed">' + ICON_SEND + "ส่งผ่าน LINE แล้ว &middot; " + escapeHtml(lineSentAtLabel) + "</span>");
-    }
-    if (pdfDownloadedAtLabel) {
-      parts.push('<span class="badge badge-confirmed">' + ICON_DOWNLOAD + "ดาวน์โหลด PDF แล้ว &middot; " + escapeHtml(pdfDownloadedAtLabel) + "</span>");
-    }
+    if (lineSentAtLabel) parts.push('<span class="badge badge-confirmed">' + ICON_SEND + "ส่งผ่าน LINE แล้ว &middot; " + escapeHtml(lineSentAtLabel) + "</span>");
+    if (pdfDownloadedAtLabel) parts.push('<span class="badge badge-confirmed">' + ICON_DOWNLOAD + "ดาวน์โหลด PDF แล้ว &middot; " + escapeHtml(pdfDownloadedAtLabel) + "</span>");
     els.summaryStatus.innerHTML = parts.join("");
   }
 
   function sendViaLine() {
-    var text = els.summaryTextarea.value.trim();
-    if (!text) return;
+    if (!els.summaryTextarea.value.trim()) return;
     lineSentAtLabel = formatThaiDateTime(new Date());
     renderSummaryStatus();
   }
 
   function downloadPdf() {
-    var text = els.summaryTextarea.value.trim();
-    if (!text) return;
+    if (!els.summaryTextarea.value.trim()) return;
     pdfDownloadedAtLabel = formatThaiDateTime(new Date());
     renderSummaryStatus();
   }
 
-  /* ---------------------------------------------------------
-     Render: report send-history table (static log)
-     --------------------------------------------------------- */
-  function renderHistoryTable() {
-    els.historySubtitle.textContent = HISTORY.length + " รายการล่าสุด";
-    els.historyTableBody.innerHTML = "";
-
-    HISTORY.forEach(function (row) {
-      var tr = document.createElement("tr");
-      tr.innerHTML =
-        "<td><span class=\"cell-primary\">" + escapeHtml(row.dateLabel) + "</span></td>" +
-        "<td>" + escapeHtml(row.type) + "</td>" +
-        "<td>" + escapeHtml(row.channel) + "</td>" +
-        "<td><span class=\"badge badge-confirmed\">" + ICON_CHECK + escapeHtml(STATUS_LABEL[row.status]) + "</span></td>";
-      els.historyTableBody.appendChild(tr);
-    });
-  }
-
-  /* ---------------------------------------------------------
-     Period switching — resets the in-progress draft, since a
-     generated summary corresponds to one specific period
-     --------------------------------------------------------- */
   function setPeriod(period) {
     if (state.period === period) return;
     state.period = period;
-
-    els.summaryTextarea.value = "";
-    els.btnSendLine.disabled = true;
-    els.btnDownloadPdf.disabled = true;
-    lineSentAtLabel = "";
-    pdfDownloadedAtLabel = "";
-    renderSummaryStatus();
-
+    resetDraft();
     renderPeriodToggle();
     renderKPIs();
   }
 
-  /* ---------------------------------------------------------
-     Event wiring
-     --------------------------------------------------------- */
-  function initEvents() {
+  function onCasesReady(detail) {
+    data.loaded = true;
+    data.error = detail.error || null;
+    data.cases = detail.cases || [];
+    data.clusters = detail.clusters || [];
+    data.state = detail.state || {};
+    renderKPIs();
+  }
+
+  function init() {
     els.btnPeriodDaily.addEventListener("click", function () { setPeriod("daily"); });
     els.btnPeriodWeekly.addEventListener("click", function () { setPeriod("weekly"); });
     els.btnGenerateSummary.addEventListener("click", generateSummary);
     els.btnSendLine.addEventListener("click", sendViaLine);
     els.btnDownloadPdf.addEventListener("click", downloadPdf);
-  }
-
-  function init() {
+    document.addEventListener("aidsrp:cases-loading", function () { data.loaded = false; renderKPIs(); });
+    document.addEventListener("aidsrp:cases-ready", function (e) { onCasesReady(e.detail || {}); });
     renderPeriodToggle();
     renderKPIs();
-    renderHistoryTable();
-    initEvents();
+    if (window.AidsrpCases && window.AidsrpCases.last) onCasesReady(window.AidsrpCases.last);
   }
 
   document.addEventListener("DOMContentLoaded", init);

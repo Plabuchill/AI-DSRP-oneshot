@@ -6,7 +6,7 @@
 <title>Reports — AI-DSRP</title>
 <link rel="stylesheet" href="styles.css">
 </head>
-<body>
+<body data-case-window-days="0">
 <div class="page-shell">
 <div class="app-layout">
 
@@ -89,7 +89,8 @@
     <div class="page-header">
       <div class="page-header-title">
         <h1>รายงานสรุปผู้บริหาร (Reports)</h1>
-        <p class="body-secondary">รวมข้อมูลจากทุกทีม (เคส/ควบคุมโรค/รูปถ่ายยืนยัน/HI-CI/รายงานสอบสวน) เป็นรายงานสรุปพร้อมส่งผู้บริหาร (ข้อมูลจำลอง)</p>
+        <p class="body-secondary">สรุปผู้ป่วยจากทะเบียนผู้ป่วย กลุ่มเคส การแจ้งเตือน การพ่นควบคุมโรค และรูปถ่ายยืนยันภาคสนาม เป็นรายงานพร้อมส่งผู้บริหาร</p>
+        <p class="body-secondary" id="reports-load-status" aria-live="polite">กำลังโหลดข้อมูล...</p>
       </div>
     </div>
 
@@ -108,7 +109,7 @@
     </div>
 
     <!-- 2) KPI summary cards -->
-    <section class="kpi-grid kpi-grid-5" aria-label="ตัวชี้วัดสรุปผู้บริหาร">
+    <section class="kpi-grid kpi-grid-3" aria-label="ตัวชี้วัดสรุปผู้บริหาร">
       <div class="card kpi-card">
         <div class="kpi-card-top">
           <div>
@@ -147,32 +148,6 @@
         </div>
         <span class="kpi-trend neutral" id="kpi-qc-pct-note">--</span>
       </div>
-
-      <div class="card kpi-card">
-        <div class="kpi-card-top">
-          <div>
-            <div class="kpi-value" id="kpi-hici">--</div>
-            <div class="kpi-label">HI / CI (ดัชนีลูกน้ำยุงลาย)</div>
-          </div>
-          <div class="kpi-icon tone-warning">
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4.5"></circle><path d="M12 3v4M12 17v4M4.8 6.8l2.6 2.2M16.6 15l2.6 2.2M4.8 17.2l2.6-2.2M16.6 9l2.6-2.2"></path></svg>
-          </div>
-        </div>
-        <span class="kpi-trend" id="kpi-hici-note">--</span>
-      </div>
-
-      <div class="card kpi-card">
-        <div class="kpi-card-top">
-          <div>
-            <div class="kpi-value" id="kpi-reports-sent">--</div>
-            <div class="kpi-label">รายงานสอบสวนที่ส่งแล้ว</div>
-          </div>
-          <div class="kpi-icon tone-primary">
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M22 2 11 13"></path><path d="M22 2 15 22l-4-9-9-4 20-7Z"></path></svg>
-          </div>
-        </div>
-        <span class="kpi-trend neutral" id="kpi-reports-sent-note">--</span>
-      </div>
     </section>
 
     <!-- 3) Generate summary report -->
@@ -197,41 +172,19 @@
         <span class="report-status status-stack" id="summary-status"></span>
       </div>
     </div>
-
-    <!-- 4) Report send history -->
-    <div class="panel">
-      <div class="panel-header">
-        <h2>
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v18h18"></path><path d="M7 16l4-5 3 3 5-7"></path></svg>
-          ประวัติรายงานที่ส่งแล้ว
-        </h2>
-        <span class="body-secondary" id="history-subtitle">--</span>
-      </div>
-      <div class="table-scroll">
-        <table class="data-table">
-          <thead>
-            <tr>
-              <th>วันที่ / ช่วงเวลา</th>
-              <th>ประเภทรายงาน</th>
-              <th>ช่องทางที่ส่ง</th>
-              <th>สถานะ</th>
-            </tr>
-          </thead>
-          <tbody id="history-table-body"></tbody>
-        </table>
-      </div>
-    </div>
-
   </main>
 
   <footer class="footer">
-    AI Disease Surveillance &amp; Response Platform — Prototype v1 · ข้อมูลทั้งหมดเป็นข้อมูลจำลองเพื่อการสาธิตเท่านั้น
+    AI Disease Surveillance &amp; Response Platform — Prototype v1 · ข้อมูลจากทะเบียนผู้ป่วย (Google Sheet) ใช้ภายในหน่วยงานเท่านั้น
   </footer>
 
   </div>
 </div>
 </div>
+<script src="register-fields.js"></script>
+<script src="team-routing.js"></script>
 <script src="reports.js"></script>
+<script type="module" src="sheet-cases.js"></script>
 <script type="module" src="auth-guard.js"></script>
 </body>
 </html>
