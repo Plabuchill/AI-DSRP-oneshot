@@ -142,8 +142,10 @@
 
   /* ---------- State ---------- */
   var data = { loaded: false, error: null, cases: [], excludedNoOnset: 0 };
-  // range: 7/14/30 = วันล่าสุด, "custom" = ใช้ from/to (Date) ที่ผู้ใช้เลือกเอง
-  var state = { disease: "all", zone: "all", range: 14, from: null, to: null, expandedZones: {} };
+  // ช่วงวันที่รับแจ้ง from/to (Date) — ผู้ใช้กำหนด 2026-12-10: ตัดตัวเลือก 7/14/30 วัน ใช้วันที่เริ่ม-สิ้นสุดอย่างเดียว
+  // ค่าเริ่มต้น 30 วันล่าสุด (ตั้งใน init)
+  var DEFAULT_RANGE_DAYS = 30;
+  var state = { disease: "all", zone: "all", from: null, to: null, expandedZones: {} };
 
   // แถวทะเบียน -> เคสสำหรับ Dashboard
   function toDashCase(c) {
@@ -156,7 +158,8 @@
     return {
       caseId: c.caseId,
       onset: c.onset ? startOfDay(c.onset) : null,
-      reported: c.found ? startOfDay(c.found) : null,
+      // วันที่รับแจ้ง (ไม่มีค่า -> วันพบผู้ป่วย) — ใช้กรองช่วงวันที่และนับรายใหม่วันนี้
+      reported: (c.received || c.found) ? startOfDay(c.received || c.found) : null,
       diseaseKey: dengue ? "dengue" : "d" + c.diseaseId,
       diseaseName: dengue ? "ไข้เลือดออก" : (c.diseaseName || ("รหัสโรค " + c.diseaseId)),
       diseaseId: String(c.diseaseId || ""),
@@ -176,7 +179,6 @@
   var els = {
     filterDisease: document.getElementById("filter-disease"),
     filterZone: document.getElementById("filter-zone"),
-    filterRange: document.getElementById("filter-range"),
     btnReset: document.getElementById("btn-reset-filters"),
     dateRangeNote: document.getElementById("date-range-note"),
     loadStatus: document.getElementById("dashboard-load-status"),
@@ -227,11 +229,10 @@
 
   /* ---------- Filtering ---------- */
   function today() { return startOfDay(new Date()); }
-  function isCustom() { return state.range === "custom" && state.from && state.to; }
-  function rangeEnd() { return isCustom() ? state.to : today(); }
-  function rangeStart() { return isCustom() ? state.from : addDays(today(), -(state.range - 1)); }
+  function rangeEnd() { return state.to || today(); }
+  function rangeStart() { return state.from || addDays(today(), -(DEFAULT_RANGE_DAYS - 1)); }
   function rangeDays() { return Math.round((rangeEnd() - rangeStart()) / 86400000) + 1; }
-  function rangeText() { return isCustom() ? formatThaiDateRange(rangeStart(), rangeEnd()) : state.range + " วันล่าสุด"; }
+  function rangeText() { return formatThaiDateRange(rangeStart(), rangeEnd()); }
   function parseYmd(v) { var m = String(v || "").match(/^(\d{4})-(\d{2})-(\d{2})$/); return m ? new Date(+m[1], +m[2] - 1, +m[3]) : null; }
   function toYmd(d) { return d.getFullYear() + "-" + ("0" + (d.getMonth() + 1)).slice(-2) + "-" + ("0" + d.getDate()).slice(-2); }
 
@@ -241,8 +242,8 @@
     if (state.zone !== "all" && c.zoneId !== state.zone) return false;
     return true;
   }
-  // เคสในช่วงวันที่เลือก (ตามวันเริ่มป่วย)
-  function inRange(c) { return c.onset && c.onset >= rangeStart() && c.onset <= rangeEnd(); }
+  // เคสในช่วงวันที่เลือก (ตามวันที่รับแจ้ง)
+  function inRange(c) { return c.reported && c.reported >= rangeStart() && c.reported <= rangeEnd(); }
   function rangeCases() { return data.cases.filter(function (c) { return matchesDiseaseZone(c) && inRange(c); }); }
 
   function countBy(list, keyFn) {
@@ -276,7 +277,7 @@
 
   /* ---------- Renderers ---------- */
   function renderDateRangeNote() {
-    els.dateRangeNote.textContent = "ช่วงข้อมูล: " + formatThaiDateRange(rangeStart(), rangeEnd()) + " (" + rangeDays() + " วัน ตามวันที่เริ่มป่วย)";
+    els.dateRangeNote.textContent = "ช่วงข้อมูล: " + formatThaiDateRange(rangeStart(), rangeEnd()) + " (" + rangeDays() + " วัน ตามวันที่รับแจ้ง)";
   }
 
   function renderLoadStatus() {
@@ -324,7 +325,7 @@
 
   function renderZoneGrid() {
     var rangeLabel = rangeDays() + " วัน";
-    els.zonePanelSubtitle.textContent = "เคสตามวันเริ่มป่วย ช่วง" + rangeText();
+    els.zonePanelSubtitle.textContent = "เคสตามวันที่รับแจ้ง ช่วง " + rangeText();
     els.zoneGrid.innerHTML = "";
     var shown = 0, worst = "success";
     ZONES.forEach(function (zone) {
@@ -378,11 +379,11 @@
   }
 
   function renderChart() {
-    els.chartPanelSubtitle.textContent = filterLabel() + " · " + rangeText() + " (ตามวันเริ่มป่วย)";
+    els.chartPanelSubtitle.textContent = filterLabel() + " · " + rangeText() + " (ตามวันที่รับแจ้ง)";
     var start = rangeStart();
     var data2 = [];
     for (var i = 0, n = rangeDays(); i < n; i++) data2.push(0);
-    rangeCases().forEach(function (c) { data2[Math.round((c.onset - start) / 86400000)]++; });
+    rangeCases().forEach(function (c) { data2[Math.round((c.reported - start) / 86400000)]++; });
     var movingAvg = data2.map(function (_, i) {
       var slice = data2.slice(Math.max(0, i - 2), i + 1);
       return slice.reduce(function (a, b) { return a + b; }, 0) / slice.length;
@@ -643,11 +644,14 @@
 
   function init() {
     populateFilters();
-    els.filterRange.value = String(state.range);
     var fromEl = document.getElementById("filter-from"), toEl = document.getElementById("filter-to");
-    var customEl = document.getElementById("filter-custom-range"), rangeErr = document.getElementById("filter-range-error");
-    // ช่วงกำหนดเอง: ค่าเริ่มต้น = 30 วันล่าสุด, ไม่ให้เลือกเกินวันนี้, วันเริ่มต้องไม่หลังวันสิ้นสุด
-    function applyCustom() {
+    var rangeErr = document.getElementById("filter-range-error");
+    // ช่วงวันที่รับแจ้ง: ค่าเริ่มต้น 30 วันล่าสุด, ไม่ให้เลือกเกินวันนี้, วันเริ่มต้องไม่หลังวันสิ้นสุด
+    function setDefaultRange() {
+      state.to = today(); state.from = addDays(today(), -(DEFAULT_RANGE_DAYS - 1));
+      toEl.value = toYmd(state.to); fromEl.value = toYmd(state.from); rangeErr.textContent = "";
+    }
+    function applyRange() {
       var f = parseYmd(fromEl.value), t = parseYmd(toEl.value);
       if (!f || !t) { rangeErr.textContent = "เลือกวันที่เริ่มและวันที่สิ้นสุด"; return; }
       if (f > t) { rangeErr.textContent = "วันที่เริ่มต้องไม่หลังวันที่สิ้นสุด"; return; }
@@ -655,28 +659,16 @@
       state.from = f; state.to = t;
       renderAll();
     }
-    function showCustom(on) { customEl.hidden = !on; customEl.style.display = on ? "" : "none"; }
     fromEl.max = toEl.max = toYmd(today());
-    fromEl.addEventListener("change", applyCustom);
-    toEl.addEventListener("change", applyCustom);
+    setDefaultRange();
+    fromEl.addEventListener("change", applyRange);
+    toEl.addEventListener("change", applyRange);
     els.filterDisease.addEventListener("change", function () { state.disease = els.filterDisease.value; renderAll(); });
     els.filterZone.addEventListener("change", function () { state.zone = els.filterZone.value; renderAll(); });
-    els.filterRange.addEventListener("change", function () {
-      if (els.filterRange.value === "custom") {
-        state.range = "custom";
-        if (!fromEl.value || !toEl.value) { toEl.value = toYmd(today()); fromEl.value = toYmd(addDays(today(), -29)); }
-        showCustom(true);
-        applyCustom();
-        return;
-      }
-      state.range = parseInt(els.filterRange.value, 10);
-      showCustom(false);
-      renderAll();
-    });
     els.btnReset.addEventListener("click", function () {
-      state.disease = "all"; state.zone = "all"; state.range = 14; state.from = state.to = null;
-      fromEl.value = toEl.value = ""; rangeErr.textContent = ""; showCustom(false);
-      els.filterDisease.value = state.disease; els.filterZone.value = state.zone; els.filterRange.value = String(state.range);
+      state.disease = "all"; state.zone = "all";
+      setDefaultRange();
+      els.filterDisease.value = state.disease; els.filterZone.value = state.zone;
       renderAll();
     });
     els.zoneGrid.addEventListener("click", onZoneGridClick);

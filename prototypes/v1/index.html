@@ -103,17 +103,8 @@
         <label for="filter-zone">เขตบริการ (Service Zone)</label>
         <select id="filter-zone"></select>
       </div>
-      <div class="filter-field">
-        <label for="filter-range">ช่วงเวลา (Date Range)</label>
-        <select id="filter-range">
-          <option value="7">7 วันล่าสุด</option>
-          <option value="14" selected>14 วันล่าสุด</option>
-          <option value="30">30 วันล่าสุด</option>
-          <option value="custom">กำหนดเอง (เลือกวันที่เริ่ม-สิ้นสุด)</option>
-        </select>
-      </div>
-      <div class="filter-field" id="filter-custom-range" hidden style="display:none">
-        <label for="filter-from">วันที่เริ่ม – วันที่สิ้นสุด (วันเริ่มป่วย)</label>
+      <div class="filter-field" id="filter-custom-range">
+        <label for="filter-from">วันที่เริ่ม – วันที่สิ้นสุด (วันที่รับแจ้ง)</label>
         <div class="filter-date-pair">
           <input type="date" id="filter-from" aria-label="วันที่เริ่ม">
           <span aria-hidden="true">–</span>
