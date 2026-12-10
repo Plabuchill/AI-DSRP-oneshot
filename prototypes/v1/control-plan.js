@@ -488,6 +488,8 @@
      location later restores its previous spray-completion state.
      --------------------------------------------------------- */
   var sprayDoneByKey = {};
+  // วันพ่นที่ยืนยันแล้วต่อรอบ { 1: "yyyy-mm-dd", 7: "..." } — บันทึกลงชีตตอนกด "ยืนยันใช้แผนนี้" (Field Tracking แสดงเฉพาะรอบที่ยืนยันแล้ว)
+  var confirmedDateByKey = {};
   var fieldStatusByKey = {}; // ค่าดิบ day1Done/day7Done จากชีต — คง "กำลังพ่น" (หน้า Field Tracking) ไว้ตอนบันทึกแผน
 
   function getOrCreateSprayDone(key) {
@@ -1318,7 +1320,16 @@
     confirmedPlan = { date: new Date(wpDate.getTime()), sheets: JSON.parse(JSON.stringify(wpSheets)) };
     // บันทึกทุกเคสในแผนที่ยืนยันลงแท็บ "แผนควบคุมโรค" ทันที (รวมจุดที่ใช้ค่าเริ่มต้น ยังไม่เคยแก้) — หน้า Field Tracking อ่านจากแท็บนี้
     var confirmedAreaIds = {};
-    wpSheets.forEach(function (sh) { sh.rows.forEach(function (row) { if (row.key) confirmedAreaIds[parseInt(row.key, 10)] = true; }); });
+    wpSheets.forEach(function (sh) {
+      sh.rows.forEach(function (row) {
+        if (!row.key) return;
+        confirmedAreaIds[parseInt(row.key, 10)] = true;
+        if (row.day === 1 || row.day === 7) {
+          confirmedDateByKey[row.key] = confirmedDateByKey[row.key] || {};
+          confirmedDateByKey[row.key][row.day] = ymd(wpDate);
+        }
+      });
+    });
     Object.keys(confirmedAreaIds).forEach(function (id) { persistArea(parseInt(id, 10)); });
     els.btnGenerateApproval.disabled = false;
     els.workplanStatus.innerHTML = '<span class="badge badge-confirmed">' + ICON_CHECK + "ยืนยันใช้แผนนี้แล้ว &middot; " + formatThaiDateTime(new Date()) + "</span>" +
@@ -1628,6 +1639,7 @@
           workplanEntryByKey[key] = { assignedTeamId: parseInt(saved.team, 10) || 1, dayOffset: saved.dayOffset || "0", hour: t[0] || "08", minute: t[1] || "00" };
         }
         sprayDoneByKey[key] = { 0: saved.day0Done === "Y", 1: saved.day1Done === "Y", 7: saved.day7Done === "Y" };
+        confirmedDateByKey[key] = { 1: saved.day1Confirmed || "", 7: saved.day7Confirmed || "" };
         fieldStatusByKey[key] = { 1: saved.day1Done || "", 7: saved.day7Done || "" }; // "กำลังพ่น" จากหน้า Field Tracking
       });
       activeLocTypesByAreaId[area.id] = active.length ? active : [area.locations[0].type];
@@ -1729,7 +1741,9 @@
         time: entry ? entry.hour + ":" + entry.minute : "",
         day0Done: done[0] ? "Y" : "",
         day1Done: done[1] ? "Y" : (((fieldStatusByKey[key] || {})[1] === "กำลังพ่น") ? "กำลังพ่น" : ""),
-        day7Done: done[7] ? "Y" : (((fieldStatusByKey[key] || {})[7] === "กำลังพ่น") ? "กำลังพ่น" : "")
+        day7Done: done[7] ? "Y" : (((fieldStatusByKey[key] || {})[7] === "กำลังพ่น") ? "กำลังพ่น" : ""),
+        day1Confirmed: (confirmedDateByKey[key] || {})[1] || "",
+        day7Confirmed: (confirmedDateByKey[key] || {})[7] || ""
       };
     });
     setPlanSaveStatus("กำลังบันทึกแผนลงชีต...", false);

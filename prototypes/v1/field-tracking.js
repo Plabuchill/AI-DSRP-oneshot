@@ -84,6 +84,8 @@
         var o = live.dates[row.planKey];
         var date = o && o[r] ? parseYmd(o[r]) : addDays(found, r);
         if (ymd(date) !== ymd(live.day)) return;
+        // แสดงเฉพาะรอบที่อยู่ในแผนปฏิบัติงานที่กด "ยืนยันใช้แผนนี้" แล้วสำหรับวันนี้ (ร่างที่ยังไม่ยืนยัน/เลื่อนวันแล้วยังไม่ยืนยันใหม่ ไม่แสดง)
+        if (row["day" + r + "Confirmed"] !== ymd(date)) return;
         var coords = locType === "home" ? c.home : c.work;
         live.points.push({
           planKey: row.planKey, round: r, roundNo: ROUNDS.indexOf(r) + 1,
@@ -149,7 +151,7 @@
     els.teamListSubtitle.textContent = "พ่นแล้ว " + done + " จาก " + live.points.length + " จุด · วันที่ " + thaiDateFull(live.day);
     if (!live.points.length) {
       els.teamList.innerHTML = '<p class="body-secondary">ไม่มีจุดพ่นรอบ Day 1 / Day 7 ในวันที่ ' + escapeHtml(thaiDateFull(live.day)) +
-        ' — จุดพ่นมาจากแผนปฏิบัติงานที่ยืนยันแล้วในหน้า Control Plan</p>';
+        ' ที่ยืนยันแผนแล้ว — แสดงเฉพาะจุดในแผนปฏิบัติงานที่กด "ยืนยันใช้แผนนี้" ในหน้า Control Plan แล้วเท่านั้น</p>';
       return;
     }
     var html = "", lastTeam = null;

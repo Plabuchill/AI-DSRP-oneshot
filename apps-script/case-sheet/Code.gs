@@ -259,7 +259,10 @@ var STATE_TABS = {
     columns: [["planKey", "Plan Key"], ["caseId", "Case ID"], ["patientName", "ชื่อ-สกุล"], ["locType", "ตำแหน่ง"],
       ["place", "ที่อยู่/สถานที่"], ["active", "ใช้ในแผน"], ["radius", "รัศมี (ม.)"], ["fuelType", "ชนิดน้ำมัน/น้ำยา"],
       ["team", "ทีมพ่น"], ["dayOffset", "นัดพ่น (Day)"], ["time", "เวลา"], ["day0Done", "พ่นแล้ว Day 0"],
-      ["day1Done", "พ่นแล้ว Day 1"], ["day7Done", "พ่นแล้ว Day 7"], ["updatedBy", "แก้ไขโดย"], ["updatedAt", "แก้ไขเมื่อ"]]
+      ["day1Done", "พ่นแล้ว Day 1"], ["day7Done", "พ่นแล้ว Day 7"],
+      // วันพ่นในแผนปฏิบัติงานที่กดยืนยันแล้ว (yyyy-MM-dd) — หน้า Field Tracking แสดงเฉพาะรอบที่ยืนยันตรงกับวันพ่น
+      ["day1Confirmed", "ยืนยันแผน Day 1"], ["day7Confirmed", "ยืนยันแผน Day 7"],
+      ["updatedBy", "แก้ไขโดย"], ["updatedAt", "แก้ไขเมื่อ"]]
   },
   // รูปยืนยันการพ่นจากหน้า Field Tracking (ถ่ายจากมือถือ พร้อมพิกัด GPS/เวลาตอนถ่าย) — 1 แถวต่อรูป
   fieldPhotos: {
