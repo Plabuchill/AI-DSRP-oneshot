@@ -172,14 +172,15 @@
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M7 2h8l4 4v16H7a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2Z"></path><path d="M15 2v4h4"></path><path d="M9 13h6M9 17h6"></path></svg>
           ร่างใบขออนุมัติเบิกน้ำมัน/น้ำยาเคมี
         </h2>
-        <span class="body-secondary">แต่ละเคสขึ้นชื่อ-สกุลผู้ป่วยนำหน้าเสมอ — เปิดใช้แท็บ "ชุมชน (ที่อยู่)" และ/หรือ "ชุมชน (ที่ทำงาน)" ต่อเคสได้ทั้งคู่พร้อมกัน (อย่างน้อยต้องเปิด 1 แท็บเสมอ) แล้วกรอก/แก้ไขที่อยู่ เลขที่ หรือสถานที่ทำงาน/เรียนได้จริงแยกกันคนละชุด ระบบจะช่วยร่างเอกสารขออนุมัติจากข้อมูลที่กรอกไว้</span>
+        <span class="body-secondary">ร่างใบขออนุมัติเบิกน้ำมัน/น้ำยาเคมีจากแผนปฏิบัติงานที่ยืนยันแล้ว (1 ใบต่อทีมพ่น)</span>
       </div>
 
-      <div class="area-select-list no-print" id="area-select-list"></div>
-      <p class="area-select-summary no-print" id="area-select-summary">--</p>
+      <!-- การ์ดเคส (การ์ดที่ 1/2) ยกเลิกจากหน้านี้ตามที่ผู้ใช้ขอ 2026-12-10 — คง element ซ่อนไว้ให้ control-plan.js ใช้คำนวณจุดพ่นเหมือนเดิม -->
+      <div class="area-select-list no-print" id="area-select-list" hidden style="display:none"></div>
+      <p class="area-select-summary no-print" id="area-select-summary" hidden style="display:none">--</p>
 
       <div class="minimap-panel no-print">
-        <p class="body-secondary" style="margin-bottom:8px;">แผนที่ตำแหน่งที่เลือกไว้ข้างบน (OpenStreetMap) — วงรัศมีพ่นเป็นระยะจริงตามรัศมีที่เลือกต่อรายการ</p>
+        <p class="body-secondary" style="margin-bottom:8px;">แผนที่จุดพ่นในแผน (OpenStreetMap) — วงรัศมีพ่นเป็นระยะจริงตามรัศมีที่เลือกต่อรายการ</p>
         <div class="spotmap-wrap spotmap-leaflet" id="control-plan-mini-map-wrap" role="region" aria-label="แผนที่ตำแหน่งและรัศมีที่เลือกพ่นสารเคมี (OpenStreetMap)"></div>
         <div class="region-legend">
           <div class="region-legend-item"><span class="pin-dot pin-normal"></span>ที่อยู่ (บ้าน)</div>
