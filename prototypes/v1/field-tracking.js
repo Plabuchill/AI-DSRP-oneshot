@@ -71,7 +71,7 @@
   }
 
   // ทุกเคสในทะเบียน (ผู้ใช้กำหนด 2026-12-10 แทนกฎ "เฉพาะแผนที่ยืนยันแล้ว" เมื่อ 2026-12-08)
-  // วันพ่น Day 1 / Day 7 = วันพบเคส + Day (หรือวันที่เลื่อนไว้ในคิวแจ้ง อสม.)
+  // วันพ่น Day 1 / Day 7 = วันที่รับแจ้ง (Day 0) + Day (หรือวันที่เลื่อนไว้ในคิวแจ้ง อสม.)
   // มีแถวในแผนควบคุมโรค -> ใช้ทีม/เวลา/รัศมีจากแผน (ถ้าแผนตั้ง "ไม่ใช้ในแผน" จะไม่แสดง)
   // ไม่มีแผน -> ทีมตามเขตของชุมชน, ป้าย "ยังไม่ยืนยันแผน"
   function buildPoints() {
@@ -81,7 +81,7 @@
     var planByKey = {};
     ((d.state && d.state.controlPlan) || []).forEach(function (row) { if (row.planKey) planByKey[row.planKey] = row; });
     d.cases.forEach(function (c) {
-      var base = c.found || c.onset;
+      var base = c.received || c.found || c.onset; // Day 0 = วันที่รับแจ้ง
       if (!base) return;
       var found = startOfDay(base);
       locationsOf(c).forEach(function (loc) {
@@ -165,7 +165,7 @@
     els.teamListSubtitle.textContent = "พ่นแล้ว " + done + " จาก " + live.points.length + " จุด · วันที่ " + thaiDateFull(live.day);
     if (!live.points.length) {
       els.teamList.innerHTML = '<p class="body-secondary">ไม่มีจุดพ่นรอบ Day 1 / Day 7 ในวันที่ ' + escapeHtml(thaiDateFull(live.day)) +
-        ' — จุดพ่นมาจากทุกเคสในทะเบียนผู้ป่วยที่อยู่ในพื้นที่เทศบาล (วันพบเคส + 1 / + 7 วัน)</p>';
+        ' — จุดพ่นมาจากทุกเคสในทะเบียนผู้ป่วยที่อยู่ในพื้นที่เทศบาล (วันที่รับแจ้ง + 1 / + 7 วัน)</p>';
       return;
     }
     var html = "", lastTeam = null;

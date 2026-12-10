@@ -59,6 +59,8 @@ function toCase(row) {
     onset: REG.parseThaiDate(row.onsetDate),
     onsetDate: row.onsetDate || "",
     found: REG.parseThaiDate(row.foundDate) || REG.parseThaiDate(row.receivedDate),
+    // วันที่รับแจ้ง (บันทึกอัตโนมัติตอนเพิ่มเคส) — Day 0 ของแผนควบคุมโรค (ผู้ใช้กำหนด 2026-12-10)
+    received: REG.parseThaiDate(row.receivedDate),
     diseaseId: row.diseaseId || "",
     diseaseName: row.diseaseName || "",
     team: row.team || "",

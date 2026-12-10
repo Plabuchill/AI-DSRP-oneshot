@@ -393,7 +393,7 @@
   // more on Day 7. Values are day offsets added to the row's area's mock
   // caseFoundDate (see formatThaiDateFromOffset()/scheduleTimestamp()).
   var DAY_OFFSET_OPTIONS = [
-    { value: 0, label: "Day 0 (วันพบเคส)" },
+    { value: 0, label: "Day 0 (วันที่รับแจ้ง)" },
     { value: 1, label: "Day 1" },
     { value: 7, label: "Day 7" }
   ];
@@ -1609,7 +1609,7 @@
         patientName: c.patientName,
         diseaseId: String(c.diseaseId || ""), community: c.community || "", address: c.address || "",
         seq: c.seq || "", phone: (c.row && c.row.phone) || "",
-        caseFoundDate: startOfDay(c.found || c.onset),
+        caseFoundDate: startOfDay(c.received || c.found || c.onset), // Day 0 = วันที่รับแจ้ง (ผู้ใช้กำหนด 2026-12-10)
         sourceFile: c.caseId, sourceUrl: /^https:\/\//.test(c.fileUrl) ? c.fileUrl : "",
         locations: locations
       };
