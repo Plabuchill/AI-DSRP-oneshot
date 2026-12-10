@@ -15,7 +15,7 @@
   var CASES = [];      // { id, clusterId(เลข id ของกลุ่ม|null), caseId, patientName, village, onset, disease, lat, lng }
   var CLUSTERS = [];   // { id, clusterId, name, disease, subdistrict, color, status, confirmedAtLabel, maxDistanceM, firstOnset, lastOnset }
   var loadInfo = { loading: true, error: null, windowDays: 28, excludedNoOnset: 0 };
-  var UNCLUSTERED_COLOR = "#B3A996";
+  var UNCLUSTERED_COLOR = "#E8792B"; // สีส้ม (ผู้ใช้กำหนด 2026-12-10)
 
   function getClusterById(id) {
     for (var i = 0; i < CLUSTERS.length; i++) {
@@ -139,7 +139,7 @@
   /* ---------------------------------------------------------
      Render: Case Cluster Map — แผนที่จริงด้วย Leaflet + OpenStreetMap
      วงกลมสีต่อกลุ่มครอบเคสในกลุ่ม เส้นทึบ = ยืนยันแล้ว เส้นประ = รอยืนยัน
-     เคสเดี่ยว (ไม่เข้าเกณฑ์กลุ่ม) แสดงเป็นหมุดสีเทา
+     เคสเดี่ยว (ไม่เข้าเกณฑ์กลุ่ม) แสดงเป็นหมุดสีส้ม
      --------------------------------------------------------- */
   // ขอบเขตกลุ่ม = วงกลมรอบจุดกึ่งกลางของเคสในกลุ่ม รัศมีถึงเคสที่ไกลที่สุด + ระยะเผื่อ (เมตร)
   var CLUSTER_PADDING_M = 150;
