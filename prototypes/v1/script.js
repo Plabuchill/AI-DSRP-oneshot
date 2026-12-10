@@ -167,6 +167,8 @@
       zoneId: where ? where.zoneId : "",
       community: where ? where.name : "",
       teamId: where ? where.teamId : 0,
+      // ชุมชนที่อยู่ (บ้าน) เท่านั้น — ตาราง "ชุมชนที่มีจำนวนเคสสูงสุด" ไม่นับชุมชนที่ทำงาน (ผู้ใช้กำหนด 2026-12-10)
+      home: home ? { name: home.name, zoneId: home.zoneId, teamId: home.teamId } : null,
       gender: row.gender || "",
       age: isNaN(age) ? null : age,
       occupation: row.occupation || "",
@@ -545,8 +547,9 @@
     var list = rangeCases();
     var by = {};
     list.forEach(function (c) {
-      var key = c.community || "";
-      if (!by[key]) by[key] = { name: c.community || "นอกพื้นที่ / ไม่ระบุชุมชน", zoneId: c.zoneId, teamId: c.teamId, cases: 0 };
+      var h = c.home; // นับตามชุมชนที่อยู่ — บ้านนอกพื้นที่ (แม้ที่ทำงานอยู่ในพื้นที่) รวมเป็น "นอกพื้นที่"
+      var key = h ? h.name : "";
+      if (!by[key]) by[key] = { name: h ? h.name : "นอกพื้นที่ / ไม่ระบุชุมชน", zoneId: h ? h.zoneId : "", teamId: h ? h.teamId : 0, cases: 0 };
       by[key].cases++;
     });
     var top = Object.keys(by).map(function (k) { return by[k]; })
