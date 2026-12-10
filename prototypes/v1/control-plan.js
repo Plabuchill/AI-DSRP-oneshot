@@ -418,7 +418,6 @@
     miniMapWrap: document.getElementById("control-plan-mini-map-wrap"),
     btnGenerateApproval: document.getElementById("btn-generate-approval"),
     approvalForms: document.getElementById("approval-forms"),
-    approvalSource: document.getElementById("approval-source"),
     btnSendApproval: document.getElementById("btn-send-approval"),
     btnMockApprove: document.getElementById("btn-mock-approve"),
     btnMockReject: document.getElementById("btn-mock-reject"),
@@ -1011,27 +1010,6 @@
     "</div>";
   }
 
-  // จุดพ่นในแผนที่ยืนยันแล้ว (อ่านอย่างเดียว) — ที่มาของใบขออนุมัติ
-  function renderApprovalSource() {
-    if (!els.approvalSource) return;
-    if (!confirmedPlan || !confirmedPlan.sheets.length) {
-      els.approvalSource.innerHTML = '<p class="area-select-summary">ยังไม่มีแผนปฏิบัติงานที่ยืนยันแล้ว — สร้างร่างแผนด้านบนแล้วกด "ยืนยันใช้แผนนี้"</p>';
-      return;
-    }
-    els.approvalSource.innerHTML =
-      '<p class="area-select-summary"><strong>แผนที่ยืนยันแล้ว วันที่ ' + escapeHtml(formatThaiDateFull(confirmedPlan.date)) + "</strong></p>" +
-      confirmedPlan.sheets.map(function (sh) {
-        var t = wpTotals(sh);
-        return '<div class="area-select-group"><div class="area-select-group-head"><span class="area-select-name">ทีมพ่น ' + sh.teamId +
-          '</span><span class="body-secondary">' + sh.rows.length + " จุด · ดีเซล " + wpFormatTotal(t.diesel) + " ลิตร · แก๊สฯ95 " + wpFormatTotal(t.gas) +
-          " ลิตร · น้ำยาเคมี " + wpFormatTotal(t.chem) + " ml</span></div>" +
-          sh.rows.map(function (r, i) {
-            return '<div class="area-select-group-meta">' + (i + 1) + ". " + escapeHtml(r.time) + " · " + escapeHtml(r.name) +
-              " · ชุมชน" + escapeHtml(r.community || "-") + " · " + escapeHtml(r.place) + " · รอบที่ " + r.round + "</div>";
-          }).join("") + "</div>";
-      }).join("");
-  }
-
   function generateApproval() {
     if (!confirmedPlan || !confirmedPlan.sheets.length) {
       els.approvalForms.innerHTML = '<p class="area-select-summary">ยังไม่มีแผนปฏิบัติงานที่ยืนยันแล้ว — สร้างร่างแผนปฏิบัติงานด้านบนแล้วกด "ยืนยันใช้แผนนี้" ก่อน</p>';
@@ -1308,7 +1286,6 @@
   function confirmWorkplan() {
     if (!wpSheets.length) return;
     confirmedPlan = { date: new Date(wpDate.getTime()), sheets: JSON.parse(JSON.stringify(wpSheets)) };
-    renderApprovalSource();
     // บันทึกทุกเคสในแผนที่ยืนยันลงแท็บ "แผนควบคุมโรค" ทันที (รวมจุดที่ใช้ค่าเริ่มต้น ยังไม่เคยแก้) — หน้า Field Tracking อ่านจากแท็บนี้
     var confirmedAreaIds = {};
     wpSheets.forEach(function (sh) { sh.rows.forEach(function (row) { if (row.key) confirmedAreaIds[parseInt(row.key, 10)] = true; }); });
