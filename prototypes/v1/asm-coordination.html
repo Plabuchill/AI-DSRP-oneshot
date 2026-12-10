@@ -50,7 +50,7 @@
         </span>
         <span class="rail-label">Field Tracking</span>
       </a>
-      <span class="rail-link active" title="ASM Coordination — ประสานงาน อสม. รับรูปยืนยันพ่นและคิวแจ้งเตือนล่วงหน้า">
+      <span class="rail-link active" title="ASM Coordination — ประสานงาน อสม. คิวแจ้งเตือนล่วงหน้าผ่าน LINE">
         <span class="rail-icon">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"></path></svg>
         </span>
@@ -89,42 +89,11 @@
     <div class="page-header">
       <div class="page-header-title">
         <h1>ประสานงาน อสม. (ASM Coordination)</h1>
-        <p class="body-secondary">รับรูปยืนยันการพ่นสารเคมีจาก อสม. ผ่าน LINE OA ให้ AI vision จัดหมวดหมู่ตามพื้นที่/วันที่และสรุปสถานะอัตโนมัติ (รูปเป็นข้อมูลจำลอง) พร้อมแจ้ง อสม. ล่วงหน้าก่อนวันพ่นผ่าน LINE (ข้อมูลจริง)</p>
+        <p class="body-secondary">แจ้ง อสม. แต่ละชุมชนล่วงหน้าก่อนวันพ่นผ่าน LINE (ข้อมูลจริง) — ตารางพ่นมาจากหน้า Control Plan</p>
       </div>
     </div>
 
-    <!-- 1) Photo intake -->
-    <div class="panel">
-      <div class="panel-header">
-        <h2>
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2Z"></path><circle cx="12" cy="13" r="4"></circle></svg>
-          รับรูปจาก อสม. (Photo Intake)
-        </h2>
-        <span class="body-secondary" id="photo-grid-subtitle">--</span>
-      </div>
-
-      <div class="filter-bar" role="region" aria-label="ตัวกรองรูปภาพ">
-        <div class="filter-field">
-          <label for="asm-filter-area">พื้นที่ (Area)</label>
-          <select id="asm-filter-area"></select>
-        </div>
-        <div class="filter-field">
-          <label for="asm-filter-range">ช่วงวันที่ส่ง (Date Range)</label>
-          <select id="asm-filter-range">
-            <option value="7">7 วันล่าสุด</option>
-            <option value="14" selected>14 วันล่าสุด</option>
-            <option value="30">30 วันล่าสุด</option>
-          </select>
-        </div>
-        <div class="filter-meta">
-          <button type="button" class="filter-reset-btn" id="btn-reset-asm-filters">ล้างตัวกรอง</button>
-        </div>
-      </div>
-
-      <div class="photo-grid" id="asm-photo-grid"></div>
-    </div>
-
-    <!-- 2) Advance-notice queue (real — asm-queue.js, FEAT-ASM-04) -->
+    <!-- Advance-notice queue (real — asm-queue.js, FEAT-ASM-04) -->
     <div class="panel">
       <div class="panel-header">
         <h2>
@@ -163,7 +132,6 @@
   </div>
 </div>
 </div>
-<script src="asm-coordination.js"></script>
 <script type="module" src="asm-queue.js"></script>
 <script type="module" src="auth-guard.js"></script>
 </body>

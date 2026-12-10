@@ -117,7 +117,11 @@ async function load() {
   setStatus("กำลังโหลดคิว...", false);
   try {
     const r = await callWorker("/asm/queue", {});
-    rows = r.rows || [];
+    // วันพบเคส (Day 0) ล่าสุดอยู่บนสุด — วันเดียวกันเรียงตามชุมชน
+    rows = (r.rows || []).slice().sort(function (a, b) {
+      return String(b.foundDate || "").localeCompare(String(a.foundDate || "")) ||
+        String(a.community || "").localeCompare(String(b.community || ""), "th");
+    });
     render();
     setStatus(rows.length + " จุดพ่น · ส่งอัตโนมัติทุกวัน 16:00 น. ก่อนวันพ่น 1 วัน", false);
   } catch (err) {
