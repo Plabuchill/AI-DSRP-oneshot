@@ -138,9 +138,12 @@ async function load() {
     ]);
     const all = (list.rows || []).filter(function (r) { return r.caseId; }).map(toCase);
     const today = new Date(); today.setHours(0, 0, 0, 0);
-    const excludedNoOnset = all.filter(function (c) { return !c.onset; }).length;
+    const excludedNoOnset = windowDays ? all.filter(function (c) { return !c.onset; }).length : 0;
     const cases = all.filter(function (c) {
-      return c.onset && (!windowDays || daysBetween(today, c.onset) <= windowDays || c.onset > today);
+      // หน้าที่ใช้ทุกเคส (windowDays = 0 เช่น Dashboard/Reports นับตามวันที่รับแจ้ง) เก็บเคสที่ไม่มีวันเริ่มป่วยไว้ด้วย
+      // หน้าที่กรองตามช่วงวันเริ่มป่วย (Case Analysis) ยังต้องมีวันเริ่มป่วย
+      if (!windowDays) return true;
+      return c.onset && (daysBetween(today, c.onset) <= windowDays || c.onset > today);
     });
     const clusters = clusterCases(cases);
     emit({ cases: cases, clusters: clusters, state: state.tabs || { clusters: [], controlPlan: [] },

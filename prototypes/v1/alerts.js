@@ -93,7 +93,7 @@
     var list = [];
     (detail.cases || []).forEach(function (c) {
       var place = placeOf(c);
-      var when = c.found || c.onset;
+      var when = c.received || c.found || c.onset;
       list.push({
         alertId: "CASE-" + c.caseId, type: "case", caseIds: [c.caseId], severity: "warning",
         disease: diseaseLabel(c), place: place.text, placeSub: place.sub, date: when,
@@ -108,7 +108,7 @@
         var p = placeOf(c);
         if (p.community) communities[p.community] = true;
         if (p.teamId) teamCount[p.teamId] = (teamCount[p.teamId] || 0) + 1;
-        var w = c.found || c.onset;
+        var w = c.received || c.found || c.onset;
         if (w && (!latest || w > latest)) latest = w;
       });
       var topTeam = Object.keys(teamCount).sort(function (a, b) { return teamCount[b] - teamCount[a]; })[0];

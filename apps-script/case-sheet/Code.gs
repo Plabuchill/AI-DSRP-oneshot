@@ -232,13 +232,50 @@ function nextSeq_(sheet, col, lastRow) {
   return max + 1;
 }
 
-// ทุกแถวที่มาจากระบบ (มี Case ID) ใหม่สุดก่อน เป็น object ตาม key ของคอลัมน์ระบบ
+// แถวที่กรอกตรงในชีต (ไม่ได้มาจากหน้า Case Intake) ไม่มี Case ID — ผู้ใช้กำหนด 2026-12-10 ให้ระบบเติมให้อัตโนมัติ
+// รูปแบบ SH-0001, SH-0002, ... (ต่อจากเลขสูงสุดที่มีอยู่) เขียนลงช่อง Case ID ครั้งเดียว แล้วคงที่ตลอด
+// แม้เรียง/แทรกแถวใหม่ — นับเป็นแถวข้อมูลเมื่อมีวันที่รับแจ้ง/วันพบ/วันเริ่มป่วย/ชื่อ/รหัสโรค อย่างน้อย 1 ช่อง
+var SHEET_ID_PREFIX = "SH-";
+var DATA_ROW_KEYS = ["receivedDate", "foundDate", "onsetDate", "patientName", "diseaseId"];
+
+function fillMissingCaseIds_(sheet, colOf, data) {
+  var missing = [];
+  data.forEach(function (row, i) {
+    if (row[colOf.caseId - 1]) return;
+    var hasData = DATA_ROW_KEYS.some(function (k) { return colOf[k] && String(row[colOf[k] - 1]).trim(); });
+    if (hasData) missing.push(i);
+  });
+  if (!missing.length) return;
+  var lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  try {
+    // อ่านคอลัมน์ Case ID ใหม่ภายใต้ lock กันอีกคำขอเติมซ้ำพร้อมกัน
+    var ids = sheet.getRange(2, colOf.caseId, data.length, 1).getDisplayValues();
+    var max = 0;
+    ids.forEach(function (r) {
+      var m = String(r[0]).match(/^SH-(\d+)$/);
+      if (m && +m[1] > max) max = +m[1];
+    });
+    missing.forEach(function (i) {
+      if (ids[i][0]) { data[i][colOf.caseId - 1] = ids[i][0]; return; }
+      var id = SHEET_ID_PREFIX + ("000" + (++max)).slice(-4);
+      sheet.getRange(i + 2, colOf.caseId).setNumberFormat("@").setValue(id);
+      data[i][colOf.caseId - 1] = id;
+    });
+    SpreadsheetApp.flush();
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+// ทุกแถวข้อมูล (มี Case ID — แถวที่ยังไม่มีจะถูกเติมให้ก่อน) ใหม่สุดก่อน เป็น object ตาม key ของคอลัมน์ระบบ
 function listRows_() {
   var s = getSheet_();
   var sheet = s.sheet, colOf = s.colOf;
   var lastRow = sheet.getLastRow();
   if (lastRow < 2) return [];
   var data = sheet.getRange(2, 1, lastRow - 1, sheet.getLastColumn()).getDisplayValues();
+  fillMissingCaseIds_(sheet, colOf, data);
   return data.filter(function (row) { return row[colOf.caseId - 1]; }).map(function (row) {
     var obj = {};
     Object.keys(colOf).forEach(function (key) { obj[key] = row[colOf[key] - 1]; });
