@@ -58,49 +58,63 @@
 
   function statusFromSheet(v) { return v === "Y" ? "done" : (v === "กำลังพ่น" ? "spraying" : "not_arrived"); }
 
-  function communityOf(c, locType) {
-    if (!window.AidsrpTeams) return "";
-    var m = locType === "home"
-      ? window.AidsrpTeams.match({ community: c.community, address: c.address })
-      : window.AidsrpTeams.match({ community: c.row && c.row.workCommunity, address: c.workplace });
-    return m ? m.community : (locType === "home" ? c.community : (c.row && c.row.workCommunity)) || "";
+  // จุดพ่นของเคส: ที่อยู่ / ที่ทำงาน-เรียน — ใช้เฉพาะจุดที่อยู่ใน 63 ชุมชนของเทศบาล (ผู้ใช้กำหนด 2026-12-10: ไม่แสดงจุดนอกพื้นที่)
+  function locationsOf(c) {
+    var T = window.AidsrpTeams, row = c.row || {}, out = [];
+    if (!T) return out;
+    var home = T.match({ community: c.community, address: c.address });
+    if (home) out.push({ type: "home", match: home, coords: c.home, place: c.address });
+    var hasWork = c.work || c.workplace || row.workCommunity;
+    var work = hasWork ? T.match({ community: row.workCommunity, address: c.workplace }) : null;
+    if (work) out.push({ type: "work", match: work, coords: c.work, place: c.workplace });
+    return out;
   }
 
+  // ทุกเคสในทะเบียน (ผู้ใช้กำหนด 2026-12-10 แทนกฎ "เฉพาะแผนที่ยืนยันแล้ว" เมื่อ 2026-12-08)
+  // วันพ่น Day 1 / Day 7 = วันพบเคส + Day (หรือวันที่เลื่อนไว้ในคิวแจ้ง อสม.)
+  // มีแถวในแผนควบคุมโรค -> ใช้ทีม/เวลา/รัศมีจากแผน (ถ้าแผนตั้ง "ไม่ใช้ในแผน" จะไม่แสดง)
+  // ไม่มีแผน -> ทีมตามเขตของชุมชน, ป้าย "ยังไม่ยืนยันแผน"
   function buildPoints() {
     var d = live.detail;
     live.points = [];
     if (!d) return;
-    var plan = (d.state && d.state.controlPlan) || [];
-    var byCase = {};
-    d.cases.forEach(function (c) { byCase[c.caseId] = c; });
-    plan.forEach(function (row) {
-      if (row.active !== "Y" || !row.planKey) return;
-      var parts = String(row.planKey).split(":");
-      var c = byCase[parts[0]];
-      if (!c) return;
-      var locType = parts[1] === "work" ? "work" : "home";
-      var found = startOfDay(c.found || c.onset);
-      ROUNDS.forEach(function (r) {
-        var o = live.dates[row.planKey];
-        var date = o && o[r] ? parseYmd(o[r]) : addDays(found, r);
-        if (ymd(date) !== ymd(live.day)) return;
-        // แสดงเฉพาะรอบที่อยู่ในแผนปฏิบัติงานที่กด "ยืนยันใช้แผนนี้" แล้วสำหรับวันนี้ (ร่างที่ยังไม่ยืนยัน/เลื่อนวันแล้วยังไม่ยืนยันใหม่ ไม่แสดง)
-        if (row["day" + r + "Confirmed"] !== ymd(date)) return;
-        var coords = locType === "home" ? c.home : c.work;
-        live.points.push({
-          planKey: row.planKey, round: r, roundNo: ROUNDS.indexOf(r) + 1,
-          team: parseInt(row.team, 10) || 0, time: row.time || "",
-          patientName: c.patientName || "", community: communityOf(c, locType),
-          place: row.place || (locType === "home" ? c.address : c.workplace) || "",
-          locLabel: locType === "home" ? "ที่อยู่" : "ที่ทำงาน/เรียน",
-          radius: parseInt(row.radius, 10) || 100,
-          lat: coords ? coords.lat : null, lng: coords ? coords.lng : null,
-          status: statusFromSheet(row["day" + r + "Done"]),
-          updatedAt: row.updatedAt || "", saving: false, sprayDate: ymd(date)
+    var planByKey = {};
+    ((d.state && d.state.controlPlan) || []).forEach(function (row) { if (row.planKey) planByKey[row.planKey] = row; });
+    d.cases.forEach(function (c) {
+      var base = c.found || c.onset;
+      if (!base) return;
+      var found = startOfDay(base);
+      locationsOf(c).forEach(function (loc) {
+        var planKey = c.caseId + ":" + loc.type;
+        var row = planByKey[planKey];
+        if (row && row.active === "N") return;
+        ROUNDS.forEach(function (r) {
+          var o = live.dates[planKey];
+          var date = o && o[r] ? parseYmd(o[r]) : addDays(found, r);
+          if (ymd(date) !== ymd(live.day)) return;
+          live.points.push({
+            planKey: planKey, caseId: c.caseId, locType: loc.type, round: r, roundNo: ROUNDS.indexOf(r) + 1,
+            team: (row && parseInt(row.team, 10)) || loc.match.team || 0, teamFromPlan: !!(row && parseInt(row.team, 10)),
+            time: (row && row.time) || "",
+            confirmed: !!row && row["day" + r + "Confirmed"] === ymd(date), hasPlan: !!row,
+            patientName: c.patientName || "", community: loc.match.community,
+            place: (row && row.place) || loc.place || "",
+            locLabel: loc.type === "home" ? "ที่อยู่" : "ที่ทำงาน/เรียน",
+            radius: (row && parseInt(row.radius, 10)) || 100,
+            lat: loc.coords ? loc.coords.lat : null, lng: loc.coords ? loc.coords.lng : null,
+            status: statusFromSheet(row ? row["day" + r + "Done"] : ""),
+            updatedAt: (row && row.updatedAt) || "", saving: false, sprayDate: ymd(date)
+          });
         });
       });
     });
-    live.points.sort(function (a, b) { return (a.team - b.team) || a.time.localeCompare(b.time); });
+    live.points.sort(function (a, b) { return (a.team - b.team) || a.time.localeCompare(b.time) || a.planKey.localeCompare(b.planKey); });
+  }
+
+  function allPlanKeys() {
+    var keys = [];
+    ((live.detail && live.detail.cases) || []).forEach(function (c) { locationsOf(c).forEach(function (loc) { keys.push(c.caseId + ":" + loc.type); }); });
+    return keys;
   }
 
   /* ---------- DOM ---------- */
@@ -151,7 +165,7 @@
     els.teamListSubtitle.textContent = "พ่นแล้ว " + done + " จาก " + live.points.length + " จุด · วันที่ " + thaiDateFull(live.day);
     if (!live.points.length) {
       els.teamList.innerHTML = '<p class="body-secondary">ไม่มีจุดพ่นรอบ Day 1 / Day 7 ในวันที่ ' + escapeHtml(thaiDateFull(live.day)) +
-        ' ที่ยืนยันแผนแล้ว — แสดงเฉพาะจุดในแผนปฏิบัติงานที่กด "ยืนยันใช้แผนนี้" ในหน้า Control Plan แล้วเท่านั้น</p>';
+        ' — จุดพ่นมาจากทุกเคสในทะเบียนผู้ป่วยที่อยู่ในพื้นที่เทศบาล (วันพบเคส + 1 / + 7 วัน)</p>';
       return;
     }
     var html = "", lastTeam = null;
@@ -159,7 +173,7 @@
       if (p.team !== lastTeam) {
         var teamPts = live.points.filter(function (x) { return x.team === p.team; });
         var teamDone = teamPts.filter(function (x) { return x.status === "done"; }).length;
-        html += '<div class="team-name" style="margin-top:' + (lastTeam === null ? 0 : 12) + 'px">ทีมพ่น ' + p.team +
+        html += '<div class="team-name" style="margin-top:' + (lastTeam === null ? 0 : 12) + 'px">' + (p.team ? "ทีมพ่น " + p.team : "ยังไม่ระบุทีม") +
           ' <span class="body-secondary">· พ่นแล้ว ' + teamDone + "/" + teamPts.length + "</span></div>";
         lastTeam = p.team;
       }
@@ -169,9 +183,10 @@
       }).join(" ");
       html += '<div class="team-item">' +
         '<div class="team-item-top"><span class="team-name">' + escapeHtml(p.time || "--:--") + " น. · " + escapeHtml(p.patientName) + "</span>" +
-          '<span class="badge ' + STATUS_BADGE_CLASS[p.status] + '">' + STATUS_LABEL[p.status] + "</span></div>" +
+          '<span class="badge ' + STATUS_BADGE_CLASS[p.status] + '">' + STATUS_LABEL[p.status] + "</span>" +
+          (p.confirmed ? "" : ' <span class="badge badge-warning">' + (p.hasPlan ? "ยังไม่ยืนยันแผน" : "ยังไม่มีแผน") + "</span>") + "</div>" +
         '<div class="team-meta"><span>ชุมชน' + escapeHtml(p.community || " -") + " · " + escapeHtml(p.locLabel) + ": " + escapeHtml(p.place) + "</span>" +
-          "<span>รอบที่ " + p.roundNo + " (Day " + p.round + ") · รัศมี " + p.radius + " ม." + (p.updatedAt ? " · อัปเดตล่าสุด " + escapeHtml(p.updatedAt) : "") + "</span></div>" +
+          "<span>รอบที่ " + p.roundNo + " (Day " + p.round + ") · รัศมี " + p.radius + " ม." + (p.teamFromPlan ? "" : " · ทีมตามเขตชุมชน") + (p.updatedAt ? " · อัปเดตล่าสุด " + escapeHtml(p.updatedAt) : "") + "</span></div>" +
         '<div class="team-actions">' + btns +
           (typeof p.lat === "number" ? ' <button type="button" class="btn btn-outline btn-sm btn-zoom-point" data-i="' + i + '">ดูบนแผนที่</button>' : "") +
           ' <button type="button" class="btn btn-outline btn-sm btn-take-photo" data-i="' + i + '"' + (photo.busy ? " disabled" : "") + ">" + ICON_CAMERA + " ถ่ายรูปยืนยัน" +
@@ -195,6 +210,12 @@
     });
     var rec = { planKey: p.planKey };
     rec[field] = STATUS_TO_SHEET[status];
+    if (!p.hasPlan) {
+      // เคสที่ยังไม่มีแถวในแผนควบคุมโรค — สร้างแถวใหม่พร้อมข้อมูลจุดพ่น
+      Object.assign(rec, { caseId: p.caseId, patientName: p.patientName, locType: p.locType === "home" ? "บ้าน" : "ที่ทำงาน/เรียน", place: p.place, active: "Y", radius: String(p.radius), team: p.team ? String(p.team) : "" });
+      live.detail.state = live.detail.state || {};
+      live.detail.state.controlPlan = (live.detail.state.controlPlan || []).concat([Object.assign({}, rec, { updatedAt: formatThaiDateTime(new Date()) })]);
+    }
     els.status.textContent = "กำลังบันทึกสถานะ...";
     document.dispatchEvent(new CustomEvent("aidsrp:save-state", { detail: { tab: "controlPlan", records: [rec], requestId: "field:" + p.planKey + ":" + p.round } }));
     renderLive();
@@ -414,7 +435,7 @@
       live.detail = e.detail; live.error = e.detail.error || "";
       renderLive();
       // วันพ่นที่เลื่อนไว้ (คิวแจ้ง อสม.) — asm-sync.js
-      var keys = ((e.detail.state && e.detail.state.controlPlan) || []).map(function (r) { return r.planKey; }).filter(Boolean);
+      var keys = allPlanKeys();
       if (keys.length) document.dispatchEvent(new CustomEvent("aidsrp:asm-dates-request", { detail: { planKeys: keys } }));
     });
     document.addEventListener("aidsrp:photo-saved", function (e) {
